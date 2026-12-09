@@ -171,9 +171,11 @@ RESPDIFF_SAMPLING = "ddpm50"
 RESPDIFF_WINDOW_SEC = 5.0  # 5 s segments without overlap
 RESPDIFF_BATCH = 64
 
+# PyTorch's defaults: TF32 matrix products on up to PyTorch 1.11 (the runs: 1.10.2), off from 1.12
+MATMUL_TF32_DEFAULT = tuple(int(x) for x in re.findall(r"\d+", torch.__version__)[:2]) < (1, 12)
 # Global GPU settings of each model's own run (set before it is timed)
 BACKENDS = {
-    "proposed": {"benchmark": True, "matmul_tf32": False, "cudnn_tf32": True, "precision": "highest"},
+    "proposed": {"benchmark": True, "matmul_tf32": MATMUL_TF32_DEFAULT, "cudnn_tf32": True, "precision": "highest"},
     "correncoder": {"benchmark": True, "matmul_tf32": True, "cudnn_tf32": True, "precision": "high"},  # 261106
 }
 

@@ -2,7 +2,7 @@
 r"""261127_Model_TestTime: the test (inference) time of the three models of the comparison, measured on one device
 with the stored models of every LOSOCV fold - nothing is trained.
 
-Models (stored, as in the comparison of 261108_Wavefom_Comparison)
+Models (stored)
   RRWaveNet          CapnoBase 261007 full (D:\PPG2RSP_RRWaveNet_Inspired\261007_RRWaveNet_NoEvent_v1), BIDMC and STEAM2
                      261013 with the weight decay selected in the fold (261013_RRWavNet_STEAM_BIDMC_v1);
                      Members\m{k}\Models\{subject}_best.pth; timed as one model (m0) and as the ensemble of 3 (m0-m2,
@@ -10,10 +10,13 @@ Models (stored, as in the comparison of 261108_Wavefom_Comparison)
   Deep Corr-Encoder  261106_DeepCorrencoder_PaperStyle_All (D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_
                      PaperStyle_All, BIDMC and CapnoBase by its v2 script, STEAM2 by the first run):
                      Deep_Correncoder\{Dataset}\Models\{subject}_01_low_best.pth (CorrEncoderNet, 0.1-0.5 Hz PPG input)
-  RespDiff           260519_RespDiff_AllDatasets_v3, Baseline (low-band PPG input): {Dataset}\{run tag}\Models\
-                     {subject}_baseline_best.pt; CapnoBase first from 261108_RespDiff_CapnoBase_Baseline_v3 (as the
-                     waveform comparison); run tag preset_balanced_e90_ss80_ve2_tr2_va2_te1_mtr240_mva160 (80 sampling
-                     steps)
+  RespDiff           the official RespDiff code with 400 epochs: 261126_RespDiff_Official_AllDatasets_Epoch100 with
+                     EPOCHS = 400, results in D:\PPG2RSP_RRWaveNet_Inspired\261124_RespDiff_Official_AllDatasets_v2,
+                     respdiff_fft (FFT loss): {Dataset}\Models\{subject}_final.pth (the model after epoch 400) of every
+                     finished fold, i.e. with Fold_Results\{subject}_ddpm50.json trained with 400 epochs (its
+                     Training_Key). A fold still training has no such file and is not timed; a fold trained with other
+                     epochs is skipped (Skipped sheet). The model and its sampler are those of the official script
+                     (imported, unchanged).
 
 Test windows of the held-out subject, as each model is tested in its own run
   RRWaveNet          10 s windows without overlap (640 samples, 64 Hz), read by the version's own script (its
@@ -22,46 +25,56 @@ Test windows of the held-out subject, as each model is tested in its own run
                      preprocessing cache (Deep_Correncoder\{Dataset}\Processed_Subject_Cache), z-scored per window and
                      clipped at +-5 as in the run; batch 32 (its BATCH_SIZE), mixed precision (AMP) on the GPU as its
                      test prediction
-  RespDiff           32 s windows shifted by 16 s (fs 125 Hz CapnoBase / BIDMC, 200 Hz STEAM2) that v3 kept, from v3's
-                     preprocessing cache ({Dataset}\Processed_Subject_Cache), z-scored per window as in v3; DDPM
-                     sampling with the run's 80 steps; batch 32 (v3's batch size); the count is checked against v3's
-                     stored predictions (Windows_Match_Stored)
-  The denoiser, sampler and model settings of RespDiff v3 are copied unchanged below (Baseline: base_dim 32, rnn_hidden
-  128, 1000 diffusion steps).
+  RespDiff           5 s segments without overlap (150 samples, 30 Hz), each min-max scaled to [-1, 1]: the scaled PPG
+                     segments the run sampled, stored with its predictions (Predictions\{subject}_ddpm50.npz,
+                     recording{k}_ppg), in recording order; the count is checked against the run's Segments
+                     (Windows_Match_Stored). DDPM over the 50 steps with 100 samples per segment averaged (N_Samples of
+                     the fold), test batch 64, the RNN in micro-batches of the run (Sample_Micro_Batch of the fold) -
+                     the sampling of test_fold of the official script
 
 What is timed (Test_Seconds of a fold): the model's inference over every test window of the held-out subject - the
 inputs moved to the device, the forward pass (RespDiff: the whole sampling loop), the outputs moved back to the CPU -
 in the batches of the model's run. Not timed: reading and preprocessing the data, loading the model, scoring.
-  The device is synchronised before and after; every fold is run --repeats times (default 3) and the median is used;
-  before the first fold of every model and dataset one untimed warm-up run (--warmup).
+  The device is synchronised before and after; every fold is run --repeats times (default 3; RespDiff
+  --respdiff-repeats, default 1, as one run of its sampling takes many minutes per fold) and the median is used; before
+  the first fold of every model and dataset one untimed warm-up run (--warmup; RespDiff: one batch of 64 segments).
+  Every model is timed with the global GPU settings of its own run: RRWaveNet cuDNN benchmark on; Deep Corr-Encoder
+  cuDNN benchmark on and float32 matmul precision "high" (261106); RespDiff PyTorch's defaults (the official code sets
+  none; TF32 matrix products on up to PyTorch 1.11, as the runs with 1.10.2).
+  RespDiff: every timed fold is kept (Test_Times\respdiff_official\{Dataset}\{subject}.json) and used again when the
+  script runs again (--remeasure times it again); the sampling time its run recorded is given next to it
+  (Recorded_Sampling_Seconds, Recorded_Ms_per_Window). While RespDiff still trains on the same GPU, the times measured
+  are slower than on a free GPU.
   Ms_per_Window = Test_Seconds / windows x 1000; Seconds_per_Recording_Minute = the time to cover one minute of a
   recording with the model's test windows = Ms_per_Window / 1000 x 60 / window shift (RRWaveNet 6 windows per minute,
-  Deep Corr-Encoder 6, RespDiff 3.75).
+  Deep Corr-Encoder 6, RespDiff 12).
 
-Subjects: every fold with a stored model; the summary leaves out the MAE issue subjects of the final results (CapnoBase
-0115, BIDMC 27, STEAM2 12_YJJ, 22_LMS, 26_CKK; --all-subjects keeps them).
+Subjects: every fold with a stored model (RespDiff: its finished 400-epoch folds); the summary leaves out the MAE issue
+subjects of the final results (CapnoBase 0115, BIDMC 27, STEAM2 12_YJJ, 22_LMS, 26_CKK; --all-subjects keeps them).
 
 Outputs (D:\PPG2RSP_RRWaveNet_Inspired\261127_Model_TestTime)
   261127_Model_TestTime.xlsx
     Summary   per dataset (and all datasets) and model: folds, test time per fold, per window and per recording minute
               (mean +- SD, median), parameters, device
     Folds     every fold and model: windows, repeats, test time (median, mean, min of the repeats), per window, per
-              recording minute
-    Skipped   folds without a stored model, test windows or cache
+              recording minute (RespDiff: also the sampling time its run recorded)
+    Skipped   folds without a stored model, test windows or cache; RespDiff folds of other epochs
     Settings  device, PyTorch, repeats, batches, folders
   Folds.csv, Summary.csv
+  Test_Times\respdiff_official\{Dataset}\{subject}.json   RespDiff folds timed (reused)
 
 Run: python 261127_Model_TestTime.py     (Spyder: runfile(...), no options needed; on the GPU of the runs)
-Options: --datasets, --models rrwavenet correncoder respdiff, --subjects Dataset:Subject ..., --repeats, --warmup,
-  --all-subjects, --cpu, --gpu, --root-261007, --root-261013, --script-261007, --script-261013, --correncoder-root,
-  --correncoder-script, --respdiff-root, --respdiff-capnobase-root, --respdiff-run-tag, --respdiff-sample-steps,
-  --respdiff-batch, --rrwavenet-batch, --correncoder-batch, --capnobase-path, --bidmc-path, --steam2-ppg-dir,
-  --steam2-rsp-dir, --output-root
+Options: --datasets, --models rrwavenet correncoder respdiff, --subjects Dataset:Subject ..., --repeats,
+  --respdiff-repeats, --warmup, --remeasure, --all-subjects, --cpu, --gpu, --root-261007, --root-261013,
+  --script-261007, --script-261013, --correncoder-root, --correncoder-script, --respdiff-run-root, --respdiff-variant,
+  --respdiff-epochs, --respdiff-script, --rrwavenet-batch, --correncoder-batch, --capnobase-path, --bidmc-path,
+  --steam2-ppg-dir, --steam2-rsp-dir, --output-root
 """
 
 import argparse
 import importlib.util
 import json
+import os
 import platform
 import re
 import sys
@@ -108,166 +121,24 @@ CORRENCODER_SCRIPT = "261106_DeepCorrencoder_PaperStyle_All_v2.py"
 CORRENCODER_FOLDER = "Deep_Correncoder"  # {root}\Deep_Correncoder\{Dataset}
 CORRENCODER_FEATURES = ("low",)  # model 01_low: the 0.1-0.5 Hz PPG input
 
-# RespDiff (260519_RespDiff_AllDatasets_v3, Baseline)
-RESPDIFF_ROOT = Path(r"D:\STEAM\Multimodal_prediction\PPG-RSP\Results\Waveform\Hilbert_OpenDataset"
-                     r"\RespDiff_AllDatasets_v3")
-RESPDIFF_CAPNOBASE_ROOT = Path(r"D:\STEAM\Multimodal_prediction\PPG-RSP\Results\Waveform\Hilbert_OpenDataset"
-                               r"\RespDiff_CapnoBase_Baseline_261108")
-RESPDIFF_RUN_TAG = "preset_balanced_e90_ss80_ve2_tr2_va2_te1_mtr240_mva160"
-RESPDIFF_FOLDERS = {"CapnoBase": "CapnoBase", "BIDMC": "BIDMC", "STEAM2": "STEAM"}
-RESPDIFF_KEYS = {"CapnoBase": "capnobase", "BIDMC": "bidmc", "STEAM2": "steam"}
-RESPDIFF_MODE = "baseline"
-RESPDIFF_WINDOW_SEC, RESPDIFF_STRIDE_SEC = 32.0, 16.0  # v3's WINDOW_SEC / STRIDE_SEC
-RESPDIFF_SAMPLE_STEPS = 80  # the run tag's ss80 (speed preset balanced)
-RESPDIFF_BATCH = 32  # v3's BATCH_SIZE (test loader)
-DIFF_TIMESTEPS = 1000
+# RespDiff: the official code, the run with 400 epochs (261126_RespDiff_Official_AllDatasets_Epoch100, EPOCHS = 400)
+RESPDIFF_RUN_ROOT = WORKSPACE / "261124_RespDiff_Official_AllDatasets_v2"
+RESPDIFF_SCRIPTS = ("261126_RespDiff_Official_AllDatasets_Epoch100.py", "261124_RespDiff_Official_AllDatasets.py")
+RESPDIFF_VARIANT = "respdiff_fft"
+RESPDIFF_EPOCHS = 400
+RESPDIFF_SAMPLING = "ddpm50"
+RESPDIFF_STORE = "respdiff_official"  # Test_Times\respdiff_official\{Dataset}\{subject}.json
+
+# Global GPU settings of each model's own run (set before it is timed). PyTorch's defaults: cuDNN benchmark off, TF32
+# in cuDNN on, TF32 matrix products on up to PyTorch 1.11 (the runs: 1.10.2) and off from 1.12.
+MATMUL_TF32_DEFAULT = tuple(int(x) for x in re.findall(r"\d+", torch.__version__)[:2]) < (1, 12)
+BACKENDS = {
+    "rrwavenet": {"benchmark": True, "matmul_tf32": MATMUL_TF32_DEFAULT, "precision": "highest"},  # 261007 / 261013
+    "correncoder": {"benchmark": True, "matmul_tf32": True, "precision": "high"},  # 261106
+    "respdiff": {"benchmark": False, "matmul_tf32": MATMUL_TF32_DEFAULT, "precision": "highest"},  # official: defaults
+}
 
 _MODULES: Dict[str, object] = {}
-
-
-# ===========================================================================
-# RespDiff v3 (260519_RespDiff_AllDatasets_v3): Baseline denoiser and sampler, copied unchanged
-# ===========================================================================
-
-RESPDIFF_BASELINE = {"input_features": ["low"], "base_dim": 32, "rnn_hidden": 128, "dropout": 0.05,
-                     "feature_dropout": 0.0}  # MODE_CONFIGS["baseline"] of v3 (model part)
-
-
-class CNNEncoder(nn.Module):
-    def __init__(self, in_channels, base_dim=32, dropout=0.0):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Conv1d(in_channels, base_dim, kernel_size=15, padding=7),
-            nn.GroupNorm(1, base_dim),
-            nn.Mish(),
-            nn.Dropout(dropout),
-            nn.Conv1d(base_dim, base_dim, kernel_size=15, padding=7),
-            nn.GroupNorm(1, base_dim),
-            nn.Mish(),
-            nn.Dropout(dropout),
-        )
-
-    def forward(self, x):
-        return self.net(x)
-
-
-class DenoiserV6(nn.Module):
-    def __init__(self, ppg_channels=1, base_dim=32, rnn_hidden=128, dropout=0.0, feature_dropout=0.0):
-        super().__init__()
-        self.feature_dropout = feature_dropout
-        self.ppg_enc = CNNEncoder(ppg_channels, base_dim, dropout=dropout)
-        self.rsp_enc = CNNEncoder(1, base_dim, dropout=dropout)
-        self.time_mlp = nn.Sequential(
-            nn.Linear(1, 64),
-            nn.Mish(),
-            nn.Dropout(dropout),
-            nn.Linear(64, 64),
-        )
-        self.lstm = nn.LSTM(
-            base_dim * 2 + 64,
-            rnn_hidden,
-            num_layers=2,
-            batch_first=True,
-            bidirectional=True,
-            dropout=dropout,
-        )
-        self.out_head = nn.Sequential(
-            nn.Linear(rnn_hidden * 2, rnn_hidden),
-            nn.Mish(),
-            nn.Dropout(dropout),
-            nn.Linear(rnn_hidden, 1),
-        )
-
-    def _drop_aux_features(self, x):
-        if not self.training or self.feature_dropout <= 0.0 or x.shape[1] <= 1:
-            return x
-        keep_mask = (
-            torch.rand((x.shape[0], x.shape[1] - 1, 1), device=x.device)
-            > self.feature_dropout
-        ).float()
-        x = x.clone()
-        x[:, 1:, :] = x[:, 1:, :] * keep_mask
-        return x
-
-    def forward(self, y_t, t, x_ppg):
-        x_ppg = self._drop_aux_features(x_ppg)
-        f_ppg = self.ppg_enc(x_ppg)
-        f_rsp = self.rsp_enc(y_t)
-        t_emb = self.time_mlp(t.float().view(-1, 1) / 1000.0)
-        t_emb = t_emb.unsqueeze(-1).repeat(1, 1, y_t.shape[2])
-        feat = torch.cat([f_ppg, f_rsp, t_emb], dim=1).permute(0, 2, 1)
-        rnn_out, _ = self.lstm(feat)
-        return self.out_head(rnn_out).permute(0, 2, 1)
-
-
-class RespDiffHilbert(nn.Module):
-    """v3's RespDiffHilbert with its buffers and sampler (the training losses are not needed here)."""
-
-    def __init__(self, denoiser, timesteps=1000):
-        super().__init__()
-        self.denoiser = denoiser
-        self.timesteps = timesteps
-
-        beta = torch.linspace(1e-4, 0.02, timesteps)
-        alpha = 1.0 - beta
-        alpha_bar = torch.cumprod(alpha, dim=0)
-
-        self.register_buffer("beta", beta)
-        self.register_buffer("alpha", alpha)
-        self.register_buffer("alpha_bar", alpha_bar)
-        self.register_buffer("sqrt_alpha_bar", torch.sqrt(alpha_bar))
-        self.register_buffer("sqrt_one_minus_alpha_bar", torch.sqrt(1.0 - alpha_bar))
-
-    @torch.no_grad()
-    def sample(self, x_ppg, sample_steps=200):
-        y = torch.randn((x_ppg.shape[0], 1, x_ppg.shape[2]), device=x_ppg.device)
-        step_ids = torch.linspace(
-            self.timesteps - 1,
-            0,
-            steps=min(sample_steps, self.timesteps),
-            device=x_ppg.device,
-        ).long()
-        step_ids = torch.unique_consecutive(step_ids)
-
-        for idx, step in enumerate(step_ids):
-            i = int(step.item())
-            t = torch.full((x_ppg.shape[0],), i, device=x_ppg.device, dtype=torch.long)
-            pred_noise = self.denoiser(y, t, x_ppg)
-
-            ab_t = self.alpha_bar[i].view(1, 1, 1)
-            x0_pred = (y - torch.sqrt(1.0 - ab_t) * pred_noise) / (torch.sqrt(ab_t) + 1e-8)
-            x0_pred = torch.clamp(x0_pred, -5.0, 5.0)
-
-            if idx == len(step_ids) - 1:
-                y = x0_pred
-            else:
-                prev_i = int(step_ids[idx + 1].item())
-                ab_prev = self.alpha_bar[prev_i].view(1, 1, 1)
-                y = torch.sqrt(ab_prev) * x0_pred + torch.sqrt(1.0 - ab_prev) * pred_noise
-
-        return y
-
-
-def build_respdiff_baseline(device: torch.device) -> RespDiffHilbert:
-    cfg = RESPDIFF_BASELINE
-    denoiser = DenoiserV6(ppg_channels=len(cfg["input_features"]), base_dim=cfg["base_dim"],
-                          rnn_hidden=cfg["rnn_hidden"], dropout=cfg["dropout"],
-                          feature_dropout=cfg["feature_dropout"]).to(device)
-    return RespDiffHilbert(denoiser, timesteps=DIFF_TIMESTEPS).to(device)
-
-
-def instance_normalize(data):
-    """v3's instance_normalize (z-score per window)."""
-    data = np.asarray(data, dtype=np.float32)
-    mean_val = np.mean(data, axis=-1, keepdims=True)
-    std_val = np.std(data, axis=-1, keepdims=True)
-    std_val[std_val < 1e-6] = 1.0
-    return ((data - mean_val) / std_val).astype(np.float32)
-
-
-def safe_tag(text) -> str:
-    """v3's safe_tag (file names)."""
-    return "".join(c if c.isalnum() or c in "-_." else "_" for c in str(text))
 
 
 # ===========================================================================
@@ -302,6 +173,24 @@ def read_json(path: Path) -> Optional[dict]:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def write_json(path: Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(record, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def set_backend(model_id: str) -> None:
+    """The global GPU settings of a model's own run (BACKENDS)."""
+    settings = BACKENDS[model_id]
+    torch.backends.cudnn.benchmark = settings["benchmark"]
+    torch.backends.cudnn.deterministic = False
+    torch.backends.cudnn.allow_tf32 = True
+    torch.backends.cuda.matmul.allow_tf32 = settings["matmul_tf32"]
+    if hasattr(torch, "set_float32_matmul_precision"):  # PyTorch 1.12 and later
+        torch.set_float32_matmul_precision(settings["precision"])
 
 
 def load_script(path: Path):
@@ -375,13 +264,16 @@ class Recorder:
         print(f"  {model} {dataset} {subject}: skipped ({reason})", flush=True)
 
     def measure(self, dataset: str, label: str, subject: str, run: Callable[[], None], windows: int, window_sec: float,
-                shift_sec: float, parameters: int, detail: str, extra: Optional[dict] = None) -> None:
+                shift_sec: float, parameters: int, detail: str, extra: Optional[dict] = None, backend: str = "",
+                warm: Optional[Callable[[], None]] = None, repeats: Optional[int] = None) -> dict:
+        if backend:
+            set_backend(backend)
         if (label, dataset) not in self.warmed:
             for _ in range(max(0, int(self.args.warmup))):
-                run()
+                (warm or run)()
             sync(self.device)
             self.warmed.add((label, dataset))
-        seconds = timed(run, self.device, self.args.repeats)
+        seconds = timed(run, self.device, self.args.repeats if repeats is None else repeats)
         median = float(np.median(seconds))
         per_window = median / windows * 1000.0 if windows else float("nan")
         row = {"Dataset": dataset, "Subject": subject, "Issue_Subject": is_issue(dataset, subject), "Model": label,
@@ -395,6 +287,7 @@ class Recorder:
         print(f"  {label:<30} {dataset} {subject}: {windows} windows, {median:.3f} s "
               f"({per_window:.2f} ms per window, {row['Seconds_per_Recording_Minute']:.3f} s per recording minute)",
               flush=True)
+        return row
 
 
 def device_name(device: torch.device) -> str:
@@ -473,10 +366,11 @@ def time_rrwavenet(args, dataset: str, chosen: Dict[str, List[str]], rec: Record
 
         detail = f"{source} {variant}"
         rec.measure(dataset, LABELS["rrwavenet_single"], subject, run_members(models[:1]), len(inputs),
-                    RRWAVENET_WINDOW_SEC, RRWAVENET_SHIFT_SEC, parameters, f"{detail}, m{args.members[0]}")
+                    RRWAVENET_WINDOW_SEC, RRWAVENET_SHIFT_SEC, parameters, f"{detail}, m{args.members[0]}",
+                    backend="rrwavenet")
         rec.measure(dataset, LABELS["rrwavenet_ensemble"], subject, run_members(models), len(inputs),
                     RRWAVENET_WINDOW_SEC, RRWAVENET_SHIFT_SEC, parameters * len(models),
-                    f"{detail}, {' '.join(f'm{m}' for m in args.members)} (outputs averaged)")
+                    f"{detail}, {' '.join(f'm{m}' for m in args.members)} (outputs averaged)", backend="rrwavenet")
         del inputs, dataset_test
     del data, models
     mod.release_memory(device)
@@ -548,114 +442,119 @@ def time_correncoder(args, dataset: str, chosen: Dict[str, List[str]], rec: Reco
 
         rec.measure(dataset, LABELS["correncoder"], subject, run, len(inputs), float(ce.WIN_SEC), float(ce.STRIDE_SEC),
                     parameters, f"261106 v2 CorrEncoderNet {config['name']}"
-                                f"{', mixed precision' if ce.AMP_ENABLED else ''} ({len(files)} cache file(s))")
+                                f"{', mixed precision' if ce.AMP_ENABLED else ''} ({len(files)} cache file(s))",
+                    backend="correncoder")
         del inputs, parts
     del model
     release(device)
 
 
 # ===========================================================================
-# RespDiff (260519_RespDiff_AllDatasets_v3, Baseline)
+# RespDiff (official code, 400 epochs): finished folds
 # ===========================================================================
 
-def respdiff_run_dir(base: Path, run_tag: str) -> Optional[Path]:
-    """{base}\\{run tag} when it has stored models, else the run folder with the most Baseline models."""
-    if (base / run_tag / "Models").is_dir():
-        return base / run_tag
-    runs = sorted(p for p in base.glob("*") if (p / "Models").is_dir()) if base.is_dir() else []
-    if not runs:
-        return None
-    best = max(runs, key=lambda p: len(list((p / "Models").glob(f"*_{RESPDIFF_MODE}_best.pt"))))
-    print(f"  RespDiff: {base / run_tag} not found; using {best}")
-    return best
-
-
-def respdiff_models(args, dataset: str) -> Dict[str, Tuple[Path, Path]]:
-    """Subject -> (Baseline model, run folder): RespDiff_AllDatasets_v3, then (CapnoBase) the 261108 run, which wins
-    for a subject in both (as the waveform comparison)."""
-    roots = [Path(args.respdiff_root)]
-    if dataset == "CapnoBase":
-        roots.append(Path(args.respdiff_capnobase_root))
-    models: Dict[str, Tuple[Path, Path]] = {}
-    for root in roots:
-        run_dir = respdiff_run_dir(root / RESPDIFF_FOLDERS[dataset], args.respdiff_run_tag)
-        if run_dir is None:
-            continue
-        for path in sorted((run_dir / "Models").glob(f"*_{RESPDIFF_MODE}_best.pt")):
-            models[path.name[: -len(f"_{RESPDIFF_MODE}_best.pt")]] = (path, run_dir)
-    return models
-
-
-def respdiff_cache_files(args, dataset: str, subject: str) -> List[Path]:
-    """v3's preprocessing cache of a subject (STEAM2: one file per recording, joined as v3 joins them)."""
-    tag = f"w{RESPDIFF_WINDOW_SEC:g}_s{RESPDIFF_STRIDE_SEC:g}"
-    key = RESPDIFF_KEYS[dataset]
-    caches = [Path(r) / RESPDIFF_FOLDERS[dataset] / "Processed_Subject_Cache"
-              for r in ([args.respdiff_capnobase_root] if dataset == "CapnoBase" else []) + [args.respdiff_root]]
-    for cache in caches:
-        if dataset == "STEAM2":
-            files = sorted(cache.glob(f"{key}_{safe_tag(subject)}_*_{safe_tag(tag)}_processed.npz"))
-        else:
-            single = cache / f"{key}_{safe_tag(subject)}_{safe_tag(tag)}_processed.npz"
-            files = [single] if single.exists() else []
-        if files:
-            return files
-    return []
+def respdiff_script(args) -> Path:
+    """The official script of the run (261126 or 261124: the same model and sampler)."""
+    errors = []
+    for name in RESPDIFF_SCRIPTS:
+        try:
+            return find_script(name, args.respdiff_script, [Path(args.respdiff_run_root)])
+        except FileNotFoundError as exc:
+            errors.append(str(exc))
+    raise FileNotFoundError("; ".join(errors))
 
 
 def time_respdiff(args, dataset: str, chosen: Dict[str, List[str]], rec: Recorder) -> None:
-    stored = respdiff_models(args, dataset)
-    print(f"\nRespDiff v3 {dataset}: {len(stored)} stored Baseline models ({args.respdiff_sample_steps} sampling "
-          f"steps, batch {args.respdiff_batch})", flush=True)
-    if not stored:
-        rec.skip(dataset, "RespDiff", "-", f"no stored Baseline model under {args.respdiff_root}")
+    root = Path(args.respdiff_run_root) / args.respdiff_variant / dataset
+    results = sorted((root / "Fold_Results").glob(f"*_{RESPDIFF_SAMPLING}.json"))
+    print(f"\nRespDiff {dataset}: {len(results)} fold results under {root} (official code, {args.respdiff_variant}, "
+          f"{args.respdiff_epochs} epochs)", flush=True)
+    if not results:
+        rec.skip(dataset, "RespDiff", "-", f"no fold result in {root / 'Fold_Results'}")
         return
-    device = rec.device
-    model = build_respdiff_baseline(device).eval()
-    parameters = count_parameters(model)
-    for subject, (checkpoint, run_dir) in sorted(stored.items()):
+    folds = []
+    for path in results:
+        summary = read_json(path) or {}
+        subject = str(summary.get("Subject", path.name[: -len(f"_{RESPDIFF_SAMPLING}.json")]))
         if not wanted(chosen, dataset, subject):
             continue
-        files = respdiff_cache_files(args, dataset, subject)
-        if not files:
-            rec.skip(dataset, "RespDiff", subject, "no v3 preprocessing cache (Processed_Subject_Cache)")
+        epochs = (summary.get("Training_Key") or {}).get("Epochs")
+        if epochs is None or int(epochs) != int(args.respdiff_epochs):
+            rec.skip(dataset, "RespDiff", subject, f"trained with {epochs} epochs, not {args.respdiff_epochs}")
             continue
-        packs = []
-        fs = None
-        for path in files:
-            with np.load(path, allow_pickle=False) as cached:
-                packs.append(cached["low"].astype(np.float32))
-                fs = int(cached["fs"])
-        low = np.concatenate(packs, axis=0)
-        inputs = torch.from_numpy(instance_normalize(low[:, None, :]))  # build_xy of v3: (windows, 1, samples)
-        stored_windows = None
-        prediction = run_dir / "Predictions" / f"{safe_tag(subject)}_predictions.npz"
-        if prediction.exists():
-            with np.load(prediction, allow_pickle=False) as p:
-                stored_windows = int(len(p["true"])) if "true" in p.files else None
-        try:
-            state = torch.load(checkpoint, map_location=device, weights_only=True)
-        except TypeError:
-            state = torch.load(checkpoint, map_location=device)
-        model.load_state_dict(state)
+        folds.append((subject, summary))
+    device = rec.device
+    rd = model = variant = None
+    parameters = 0
+    for subject, summary in folds:
+        kept = Path(args.output_root) / "Test_Times" / RESPDIFF_STORE / dataset / f"{subject}.json"
+        row = None if args.remeasure else read_json(kept)
+        if row:
+            rec.folds.append(row)
+            print(f"  {row['Model']:<30} {dataset} {subject}: {row['Ms_per_Window']:.2f} ms per window (kept, {kept})",
+                  flush=True)
+            continue
+        checkpoint = root / "Models" / f"{subject}_final.pth"
+        stored = root / "Predictions" / f"{subject}_{RESPDIFF_SAMPLING}.npz"
+        if not checkpoint.is_file() or not stored.is_file():
+            rec.skip(dataset, "RespDiff", subject, f"no stored model ({checkpoint.name})" if not checkpoint.is_file()
+                     else f"no stored predictions with the test segments ({stored.name})")
+            continue
+        if model is None:  # the official model (36.9 M parameters), built once
+            try:
+                script = respdiff_script(args)
+            except FileNotFoundError as exc:
+                rec.skip(dataset, "RespDiff", "-", str(exc))
+                return
+            rd = load_script(script)
+            variant = rd.VARIANTS[args.respdiff_variant]
+            model = rd.DiffusionPipeline(variant, device).to(device)
+            parameters = count_parameters(model)
+            print(f"  RespDiff model of {script.name}: {parameters:,} parameters", flush=True)
+        with np.load(stored, allow_pickle=False) as p:  # recording{k}_ppg: the scaled PPG segments, joined
+            names = sorted((k for k in p.files if re.fullmatch(r"recording\d+_ppg", k)),
+                           key=lambda k: int(re.findall(r"\d+", k)[0]))
+            segments = [p[k].astype(np.float32).reshape(-1, int(rd.SEGMENT_LEN)) for k in names]
+        if not segments:
+            rec.skip(dataset, "RespDiff", subject, f"no test segment in {stored.name}")
+            continue
+        inputs = torch.from_numpy(np.concatenate(segments, axis=0))[:, None, :]  # SegmentDataset items: (1, 150)
+        model.load_state_dict(torch.load(checkpoint, map_location=device))
         model.eval()
-        torch.manual_seed(0)
+        n_samples = int(summary.get("N_Samples") or rd.N_SAMPLES)
+        micro = int(summary.get("Sample_Micro_Batch", rd.SAMPLE_MICRO_BATCH))
+        batch = int(rd.TEST_BATCH)
+        seed = rd.stable_seed("261124-respdiff-sample", variant.name, KEYS[dataset], subject, RESPDIFF_SAMPLING)
 
-        def run() -> None:
-            with torch.no_grad():  # sample_loader of v3
-                for x in batched(inputs, args.respdiff_batch):
-                    pred = model.sample(x.to(device), sample_steps=args.respdiff_sample_steps)
-                    pred.squeeze(1).float().cpu()
+        def run() -> None:  # test_fold of the official script: batches of 64 in order, 100 samples averaged
+            rd.set_seed(seed)
+            with torch.no_grad():
+                for x in batched(inputs, batch):
+                    model.sample(x.to(device), RESPDIFF_SAMPLING, n_samples, micro)[:, :, 0, :].mean(dim=1).numpy()
 
-        rec.measure(dataset, LABELS["respdiff"], subject, run, len(inputs), RESPDIFF_WINDOW_SEC, RESPDIFF_STRIDE_SEC,
-                    parameters, f"v3 Baseline, {run_dir.parent.parent.name}\\{run_dir.name}, "
-                                f"{args.respdiff_sample_steps} steps, fs {fs} Hz",
-                    {"Windows_Stored_Predictions": "" if stored_windows is None else stored_windows,
-                     "Windows_Match_Stored": ("no stored predictions" if stored_windows is None else
-                                              "yes" if stored_windows == len(inputs) else "no")})
-        del inputs, low, packs
+        def warm() -> None:  # one batch
+            with torch.no_grad():
+                model.sample(inputs[:batch].to(device), RESPDIFF_SAMPLING, n_samples, micro)
+
+        stored_segments = summary.get("Segments")
+        recorded = summary.get("Sampling_Seconds")
+        recorded_ms = (float(recorded) / int(stored_segments) * 1000.0
+                       if recorded is not None and stored_segments else float("nan"))
+        row = rec.measure(dataset, LABELS["respdiff"], subject, run, len(inputs), float(rd.SEGMENT_SEC),
+                          float(rd.SEGMENT_SEC), parameters,
+                          f"official RespDiff ({variant.name}), {args.respdiff_epochs} epochs, DDPM {rd.NUM_STEPS} "
+                          f"steps x {n_samples} samples, batch {batch}, micro-batch {micro}",
+                          {"Windows_Stored": "" if stored_segments is None else int(stored_segments),
+                           "Windows_Match_Stored": ("no Segments in the fold result" if stored_segments is None else
+                                                    "yes" if int(stored_segments) == len(inputs) else "no"),
+                           "Recorded_Sampling_Seconds": float("nan") if recorded is None else float(recorded),
+                           "Recorded_Ms_per_Window": recorded_ms},
+                          backend="respdiff", warm=warm, repeats=args.respdiff_repeats)
+        write_json(kept, row)
+        del inputs, segments
     del model
     release(device)
+
 
 
 def release(device: torch.device) -> None:
@@ -713,7 +612,8 @@ def summary_table(folds: pd.DataFrame, datasets: Sequence[str]) -> pd.DataFrame:
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Test (inference) time of RRWaveNet, the Deep Corr-Encoder (261106) "
-                                            "and RespDiff v3 with the stored models of every LOSOCV fold")
+                                            "and RespDiff (official code, 400 epochs) with the stored models of every "
+                                            "LOSOCV fold")
     p.add_argument("--datasets", nargs="+", choices=list(DATASETS), default=list(DATASETS))
     p.add_argument("--models", nargs="+", choices=list(MODELS), default=list(MODELS))
     p.add_argument("--subjects", nargs="+", default=None, help="Dataset:Subject (default: every fold)")
@@ -730,11 +630,13 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--script-261013", type=Path, default=None)
     p.add_argument("--correncoder-root", type=Path, default=CORRENCODER_ROOT)
     p.add_argument("--correncoder-script", type=Path, default=None)
-    p.add_argument("--respdiff-root", type=Path, default=RESPDIFF_ROOT)
-    p.add_argument("--respdiff-capnobase-root", type=Path, default=RESPDIFF_CAPNOBASE_ROOT)
-    p.add_argument("--respdiff-run-tag", default=RESPDIFF_RUN_TAG)
-    p.add_argument("--respdiff-sample-steps", type=int, default=RESPDIFF_SAMPLE_STEPS)
-    p.add_argument("--respdiff-batch", type=int, default=RESPDIFF_BATCH)
+    p.add_argument("--respdiff-run-root", type=Path, default=RESPDIFF_RUN_ROOT,
+                   help="results folder of the official 400-epoch run")
+    p.add_argument("--respdiff-variant", choices=("respdiff_fft", "respdiff_nofft"), default=RESPDIFF_VARIANT)
+    p.add_argument("--respdiff-epochs", type=int, default=RESPDIFF_EPOCHS, help="the folds trained with these epochs")
+    p.add_argument("--respdiff-script", type=Path, default=None, help=f"default: {RESPDIFF_SCRIPTS[0]}")
+    p.add_argument("--respdiff-repeats", type=int, default=1, help="timed RespDiff runs per fold (default 1)")
+    p.add_argument("--remeasure", action="store_true", help="time the kept RespDiff folds again")
     p.add_argument("--rrwavenet-batch", type=int, default=RRWAVENET_BATCH)
     p.add_argument("--correncoder-batch", type=int, default=None, help="default: BATCH_SIZE of 261106 (32)")
     p.add_argument("--capnobase-path", type=Path, default=None)
@@ -797,8 +699,10 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     subject_set = "all subjects" if args.all_subjects else "MAE issue subjects left out"
     settings = pd.DataFrame([
         ("Device", device_name(device)), ("PyTorch", torch.__version__), ("Python", platform.python_version()),
-        ("Timed runs per fold", f"{args.repeats} (median used)"), ("Warm-up", f"{args.warmup} untimed run(s) before "
-                                                                              "the first fold of every model and dataset"),
+        ("Timed runs per fold", f"{args.repeats} (median used); RespDiff {args.respdiff_repeats}"),
+        ("Warm-up", f"{args.warmup} untimed run(s) before the first fold of every model and dataset (RespDiff: one "
+                    "batch)"),
+        ("GPU settings per model", "; ".join(f"{k}: {v}" for k, v in BACKENDS.items())),
         ("Summary subjects", subject_set),
         ("What is timed", "inference over every test window of the held-out subject: inputs to the device, forward "
                           "pass (RespDiff: the whole sampling loop), outputs to the CPU; not reading / preprocessing / "
@@ -810,12 +714,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         ("Deep Corr-Encoder", f"261106_DeepCorrencoder_PaperStyle_All ({Path(args.correncoder_root) / CORRENCODER_FOLDER}"
                               "), model 01_low; 10 s windows without overlap (125 Hz) from its preprocessing cache, "
                               f"z-scored; batch {args.correncoder_batch or 32}; mixed precision (AMP) on the GPU"),
-        ("RespDiff", f"260519_RespDiff_AllDatasets_v3 Baseline ({args.respdiff_root}; CapnoBase first "
-                     f"{args.respdiff_capnobase_root}), run {args.respdiff_run_tag}; 32 s windows shifted by 16 s from "
-                     f"v3's preprocessing cache, z-scored; {args.respdiff_sample_steps} sampling steps; batch "
-                     f"{args.respdiff_batch}"),
+        ("RespDiff", f"official RespDiff code ({args.respdiff_variant}), {args.respdiff_epochs}-epoch folds of "
+                     f"{args.respdiff_run_root} (Models\\{{subject}}_final.pth); 5 s segments (30 Hz) of the stored "
+                     "predictions, min-max scaled; DDPM 50 steps x 100 samples (N_Samples of the fold), batch 64, "
+                     "micro-batch of the fold; timed folds kept in Test_Times\\respdiff_official (reused; --remeasure)"),
         ("Per recording minute", "Ms_per_Window / 1000 x 60 / window shift: RRWaveNet 6, Deep Corr-Encoder 6, "
-                                 "RespDiff 3.75 windows per minute of recording"),
+                                 "RespDiff 12 windows per minute of recording"),
         ("MAE issue subjects", "; ".join(f"{d} {', '.join(ISSUE_SUBJECTS[d])}" for d in DATASETS)),
     ], columns=["Item", "Value"])
     summary.to_csv(out_root / "Summary.csv", index=False, encoding="utf-8-sig")  # first: kept if Excel fails

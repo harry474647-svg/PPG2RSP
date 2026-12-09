@@ -176,13 +176,15 @@ RESPDIFF_VARIANT = "respdiff_fft"
 RESPDIFF_SAMPLING = "ddpm50"
 RESPDIFF_RUN_ROOT = WORKSPACE / "261124_RespDiff_Official_AllDatasets_v2"  # --respdiff-from-run
 
+# PyTorch's defaults: TF32 matrix products on up to PyTorch 1.11 (the runs: 1.10.2), off from 1.12
+MATMUL_TF32_DEFAULT = tuple(int(x) for x in re.findall(r"\d+", torch.__version__)[:2]) < (1, 12)
 # Global GPU settings of each model's own run (set before it is trained and timed)
 BACKENDS = {
-    "proposed": {"benchmark": True, "deterministic": False, "matmul_tf32": False, "cudnn_tf32": True,
+    "proposed": {"benchmark": True, "deterministic": False, "matmul_tf32": MATMUL_TF32_DEFAULT, "cudnn_tf32": True,
                  "precision": "highest"},  # set_seed of 261007 / 261013 (cuDNN benchmark), PyTorch defaults otherwise
     "correncoder": {"benchmark": True, "deterministic": False, "matmul_tf32": True, "cudnn_tf32": True,
                     "precision": "high"},  # 261106: cuDNN benchmark, float32 matmul precision "high"
-    "respdiff": {"benchmark": False, "deterministic": False, "matmul_tf32": False, "cudnn_tf32": True,
+    "respdiff": {"benchmark": False, "deterministic": False, "matmul_tf32": MATMUL_TF32_DEFAULT, "cudnn_tf32": True,
                  "precision": "highest"},  # official code: PyTorch defaults (its set_seed only seeds)
 }
 
