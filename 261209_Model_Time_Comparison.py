@@ -20,14 +20,11 @@ Models and what is read (D:\PPG2RSP_RRWaveNet_Inspired)
                           Proposed (ensemble)      every model the fold trained (261007: 3, 261013: 5), summed;
                                                    inference = the 3 members of the chosen weight decay, averaged
                           Proposed (single model)  m0 (261013: of the chosen weight decay); inference = m0 alone
-  Deep Corr-Encoder     261106_DeepCorrencoder_PaperStyle_All (BIDMC and CapnoBase by 261106_DeepCorrencoder_PaperStyle_
-                        All_v2.py, STEAM2 by the first run): Deep_Correncoder\{Dataset}. CorrEncoderNet with the 0.1-0.5
-                        Hz PPG input (model 01_low), one model per fold. Metrics\LOSO_CorrEncoder_Ablation_PerSubject.csv
-                        (a dataset not finished: LOSO_CorrEncoder_Ablation_Running.csv): Elapsed_Sec_From_Subject_Start
-                        (from the start of the fold: the training loop, up to 200 epochs with early stopping, and the
-                        test prediction and scoring, as the run records it) and Trainable_Params. The run does not
-                        record the epochs it trained: no training time per epoch for it (left out of that test). Train
-                        windows: from its preprocessing cache and its validation subjects (select_validation_subjects).
+  Deep Corr-Encoder     261107_DeepCorrencoder_PaperVersion_v1 (Davies & Mandic, the paper's model Correncoder_model,
+                        18,441 parameters): 261107_DeepCorrencoder_PaperVersion_v1\{Dataset}. Every finished fold
+                        (Fold_Results\{subject}_summary.json, written last by the run): Training_Seconds (train_fold,
+                        the authors' loop: 80 epochs with its per-epoch test loss), Settings Epochs (80) and
+                        Train_Windows; the stored model Models\model_sub{subject}.pth.
   RespDiff              the official RespDiff code trained with 400 epochs: 261126_RespDiff_Official_AllDatasets_Epoch100
                         with EPOCHS = 400, results in 261124_RespDiff_Official_AllDatasets_v2\respdiff_fft\{Dataset}
                         (still training). Only the finished folds trained with 400 epochs: Fold_Results\
@@ -42,14 +39,14 @@ the inputs moved to the device, the forward pass (RespDiff: the whole sampling l
   Proposed           10 s windows without overlap (640 samples, 64 Hz) read by the version's own script; batch 48;
                      single model and ensemble of 3 (outputs averaged); stored models Members\m{k}\Models\
                      {subject}_best.pth
-  Deep Corr-Encoder  10 s windows without overlap (1250 samples, 125 Hz; the windows that passed the run's quality
-                     check) from the run's preprocessing cache (Processed_Subject_Cache), z-scored per window and
-                     clipped at +-5 as in the run; the stored model Models\{subject}_01_low_best.pth; batch 32, mixed
-                     precision (AMP) on the GPU, as the run tests
+  Deep Corr-Encoder  9.6 s windows (288 samples, 30 Hz) shifted by 1 s (test_starts of 261107) of the held-out
+                     subject's 30 Hz PPG stored with its predictions (Predictions\{subject}_outputs.npz,
+                     recording{k}_ppg), every window min-max scaled to [-1, 1]; batch 512 per recording (predict() of
+                     261107); the stored model Models\model_sub{subject}.pth
     Proposed and Deep Corr-Encoder are measured here: the device synchronised before and after, median of --repeats
     runs (default 3) after an untimed warm-up before the first fold of every model and dataset, each model with the
-    global GPU settings of its own run (RRWaveNet: cuDNN benchmark; 261106: cuDNN benchmark, float32 matmul precision
-    "high"; otherwise PyTorch's defaults of the installed version).
+    global GPU settings of its own run (RRWaveNet: cuDNN benchmark on; 261107 and RespDiff: PyTorch's defaults of the
+    installed version, as their code sets none).
   RespDiff           5 s segments without overlap (150 samples, 30 Hz), min-max scaled; DDPM 50 steps x 100 samples
                      averaged, batch 64. Default: the sampling time its run recorded (Sampling_Seconds / Segments; one
                      run of its test on the GPU of the run). --measure-respdiff: measured here like the others, with
@@ -57,19 +54,20 @@ the inputs moved to the device, the forward pass (RespDiff: the whole sampling l
                      predictions, Predictions\{subject}_ddpm50.npz), --respdiff-repeats runs (default 1: a fold takes
                      many minutes), warm-up one batch; the recorded time stays next to it
                      (Recorded_Inference_Ms_per_Window). A fold measured so once is kept and used from then on.
-  The measurements are kept (Inference_Times\{proposed|correncoder_261106|respdiff_official}\{Dataset}\{subject}.json)
+  The measurements are kept (Inference_Times\{proposed|correncoder_261107|respdiff_official}\{Dataset}\{subject}.json)
   and reused when the script runs again (--remeasure measures again). The GPU memory other programs hold at each
   measurement is written down (GPU_Used_By_Others_GB): while RespDiff trains on the same GPU the measured times are
   slower - measure when the GPU is free, or --remeasure later.
 Inference time per recording minute (s) = ms per window / 1000 x 60 / window shift (windows per minute: Proposed 6,
-  Deep Corr-Encoder 6, RespDiff 12): the time to cover one minute of a recording, comparable across window lengths.
+  Deep Corr-Encoder 60, RespDiff 12): the time to cover one minute of a recording, comparable across window lengths
+  and shifts.
 Training time per epoch (s) = training time of the fold / epochs trained (Proposed (ensemble): over all its models).
 
 Folds: the subjects every model has (RespDiff: its finished 400-epoch folds), without the MAE issue subjects of the
 final results (CapnoBase 0115, BIDMC 27, STEAM2 12_YJJ, 22_LMS, 26_CKK; --all-subjects keeps them).
 Comparison sets: "Proposed = ensemble" (Proposed (ensemble), Deep Corr-Encoder, RespDiff) and "Proposed = single
 model" (Proposed (single model), Deep Corr-Encoder, RespDiff), each with its own Friedman test and post-hoc tests.
-A model without a value of a measure (Deep Corr-Encoder: training time per epoch) is left out of that measure's tests
+A model without a value of a measure (e.g. no epochs recorded) is left out of that measure's tests
 (Models_Left_Out); with two models left there is no Friedman test, only the Wilcoxon test of the two.
 The recorded training times come from the runs made on the machine of the runs; they are compared as recorded.
 
@@ -85,7 +83,7 @@ Outputs (D:\PPG2RSP_RRWaveNet_Inspired\261209_Model_Time_Comparison)
     Skipped      folds or models left out and why
     Settings
   Models.csv, Coverage.csv, Folds.csv, Descriptive.csv, Friedman.csv, Posthoc.csv, Skipped.csv
-  Inference_Times\{proposed|correncoder_261106|respdiff_official}\{Dataset}\{subject}.json   (reused)
+  Inference_Times\{proposed|correncoder_261107|respdiff_official}\{Dataset}\{subject}.json   (reused)
 
 Run: python 261209_Model_Time_Comparison.py     (Spyder: runfile(...), no options needed)
 Options: --datasets, --subjects Dataset:Subject ..., --all-subjects, --repeats, --warmup, --remeasure, --no-inference
@@ -141,9 +139,9 @@ PROTOCOL = {
               "best by validation loss, then m1, m2 (5 models); up to 240 epochs, early stopping; inference: the 3 "
               "members averaged",
     SINGLE: "m0 (261013: of the chosen weight decay); up to 240 epochs, early stopping",
-    CORRENCODER: "261106_DeepCorrencoder_PaperStyle_All (v2): CorrEncoderNet, 0.1-0.5 Hz PPG input (01_low), 125 Hz, "
-                 "10 s windows without overlap; up to 200 epochs, early stopping (at least 40 epochs), batch 32, "
-                 "AdamW 2e-4, validation subjects, mixed precision (AMP)",
+    CORRENCODER: "261107 paper version (Davies & Mandic): 3 convolution + 3 transposed convolution layers (8 kernels "
+                 "of 150, 75, 50), 30 Hz, 9.6 s windows; 80 epochs, batch 30, Adam 1e-3, no validation; test windows "
+                 "shifted by 1 s, outputs averaged",
     RESPDIFF: "official RespDiff (respdiff_fft): 400 epochs, batch 128, Adam 1e-4, x0.1 at epochs 280 and 396, no "
               "validation; test: DDPM 50 steps x 100 samples per 5 s segment, batch 64",
 }
@@ -159,16 +157,13 @@ MEMBERS = (0, 1, 2)
 PROPOSED_BATCH = 48  # BATCH_SIZE of 261007 / 261013
 PROPOSED_WINDOW_SEC, PROPOSED_SHIFT_SEC = 10.0, 10.0
 
-# Deep Corr-Encoder (261106_DeepCorrencoder_PaperStyle_All, v2)
-CORRENCODER_ROOT = WORKSPACE / "261106_DeepCorrencoder_PaperStyle_All"
-CORRENCODER_SCRIPT = "261106_DeepCorrencoder_PaperStyle_All_v2.py"
-CORRENCODER_FOLDER = "Deep_Correncoder"  # {root}\Deep_Correncoder\{Dataset}
-CORRENCODER_FEATURES = ("low",)  # model 01_low: the 0.1-0.5 Hz PPG input
-CORRENCODER_TABLES = ("LOSO_CorrEncoder_Ablation_PerSubject.csv", "LOSO_CorrEncoder_Ablation_Running.csv")
-CORRENCODER_EPOCHS = 200  # EPOCHS of 261106 (when its script is not loaded)
-CORRENCODER_BATCH = 32  # BATCH_SIZE of 261106 (test loader)
-CORRENCODER_WINDOW_SEC, CORRENCODER_SHIFT_SEC = 10.0, 10.0
-CORRENCODER_STORE = "correncoder_261106"  # Inference_Times\{CORRENCODER_STORE}
+# Deep Corr-Encoder (261107_DeepCorrencoder_PaperVersion_v1): {root}\{Dataset}\Models, Predictions, Fold_Results
+CORRENCODER_ROOT = WORKSPACE / "261107_DeepCorrencoder_PaperVersion_v1"
+CORRENCODER_SCRIPT = "261107_DeepCorrencoder_PaperVersion_v1.py"
+CORRENCODER_EPOCHS = 80  # num_epochs of 261107 (when a fold summary has no Settings)
+CORRENCODER_BATCH = 512  # PREDICT_BATCH of 261107
+CORRENCODER_WINDOW_SEC, CORRENCODER_SHIFT_SEC = 9.6, 1.0  # 288 samples at 30 Hz, test windows every 30 samples
+CORRENCODER_STORE = "correncoder_261107"  # Inference_Times\{CORRENCODER_STORE}
 
 # RespDiff (official code, the run with 400 epochs)
 RESPDIFF_RUN_ROOT = WORKSPACE / "261124_RespDiff_Official_AllDatasets_v2"
@@ -185,7 +180,8 @@ MATMUL_TF32_DEFAULT = tuple(int(x) for x in re.findall(r"\d+", torch.__version__
 # Global GPU settings of each model's own run (set before it is timed)
 BACKENDS = {
     "proposed": {"benchmark": True, "matmul_tf32": MATMUL_TF32_DEFAULT, "cudnn_tf32": True, "precision": "highest"},
-    "correncoder": {"benchmark": True, "matmul_tf32": True, "cudnn_tf32": True, "precision": "high"},  # 261106
+    "correncoder": {"benchmark": False, "matmul_tf32": MATMUL_TF32_DEFAULT, "cudnn_tf32": True,
+                    "precision": "highest"},  # 261107: PyTorch's defaults
     "respdiff": {"benchmark": False, "matmul_tf32": MATMUL_TF32_DEFAULT, "cudnn_tf32": True,
                  "precision": "highest"},  # official code: PyTorch's defaults
 }
@@ -488,97 +484,64 @@ def proposed_inference(args, dataset: str, folds: Dict[str, dict], timer: Timer,
 
 
 # ===========================================================================
-# Deep Corr-Encoder (261106_DeepCorrencoder_PaperStyle_All, v2)
+# Deep Corr-Encoder (261107_DeepCorrencoder_PaperVersion_v1)
 # ===========================================================================
 
 def correncoder_module(args, device: torch.device):
-    """The 261106 v2 script (its model, preprocessing cache names, normalisation and validation subjects), set to the
-    device used here (its module-level device is cuda:0 when there is a GPU)."""
-    in_run = Path(args.correncoder_root) / CORRENCODER_SCRIPT  # the copy the run was made with, first
+    """The 261107 script (its model Correncoder_model, test windows, scaling and batch); the copy in its results
+    folder first."""
+    in_run = Path(args.correncoder_root) / CORRENCODER_SCRIPT
     script = find_script([CORRENCODER_SCRIPT], args.correncoder_script or (in_run if in_run.is_file() else None),
                          [args.correncoder_root])
-    ce = load_script(script)
-    ce.device = device
-    ce.AMP_ENABLED = bool(ce.USE_AMP) and device.type == "cuda"
-    ce.PIN_MEMORY = device.type == "cuda"
-    if device.type == "cuda":
-        torch.cuda.set_device(device)
-    return ce, script
-
-
-def correncoder_config(ce) -> dict:
-    return next(c for c in ce.MODEL_CONFIGS if tuple(c["feature_keys"]) == CORRENCODER_FEATURES)
+    return load_script(script), script
 
 
 def correncoder_root(args, dataset: str) -> Path:
-    return Path(args.correncoder_root) / CORRENCODER_FOLDER / dataset
+    return Path(args.correncoder_root) / dataset
 
 
-def correncoder_cache_files(ce, root: Path, dataset: str, subject: str) -> List[Path]:
-    """The run's preprocessing cache of a subject (STEAM2: one file per session piece, stacked by the run)."""
-    cache, key = root / "Processed_Subject_Cache", KEYS[dataset]
-    if dataset == "STEAM2":
-        return sorted(cache.glob(f"{ce.safe_tag(key)}_{ce.safe_tag(subject)}__*_processed.npz"))
-    single = Path(ce.get_cache_path(str(cache), key, subject))
-    return [single] if single.is_file() else []
-
-
-def correncoder_windows(files: Sequence[Path]) -> np.ndarray:
-    """The 0.1-0.5 Hz PPG windows of the cache files (as the run reads them)."""
-    parts = []
-    for path in files:
-        with np.load(path, allow_pickle=False) as cached:
-            parts.append(cached["low"].astype(np.float32))
-    return np.concatenate(parts, axis=0) if parts else np.zeros((0, 0), np.float32)
+def state_parameters(path: Path, buffers: Sequence[str] = ()) -> float:
+    """Number of values of a stored model (state dict), without the named buffers."""
+    try:
+        try:
+            state = torch.load(path, map_location="cpu", weights_only=True)
+        except TypeError:  # PyTorch without weights_only
+            state = torch.load(path, map_location="cpu")
+        return float(sum(v.numel() for k, v in state.items()
+                         if torch.is_tensor(v) and not any(k.endswith(b) for b in buffers)))
+    except Exception:
+        return float("nan")
 
 
 def correncoder_training(args, dataset: str, skipped: List[dict], ce) -> Dict[str, dict]:
-    """Every fold of the run's per-subject table: its recorded time from the start of the fold."""
+    """Every finished fold of the run (Fold_Results\\{subject}_summary.json is written last): its recorded training
+    time (train_fold, 80 epochs), epochs and training windows."""
     root = correncoder_root(args, dataset)
-    table = next((root / "Metrics" / name for name in CORRENCODER_TABLES if (root / "Metrics" / name).is_file()), None)
-    if table is None:
-        print(f"Deep Corr-Encoder {dataset}: no per-subject table in {root / 'Metrics'}", flush=True)
-        return {}
-    frame = pd.read_csv(table, dtype={"Subject": str})
-    if "Features" in frame.columns:
-        frame = frame[frame["Features"].astype(str) == "+".join(CORRENCODER_FEATURES)]
-    frame = frame.drop_duplicates("Subject", keep="last")
-    final = table.name == CORRENCODER_TABLES[0]
-    subjects = sorted(frame["Subject"].astype(str))
-    # train windows of every fold: the cache of every subject and the run's validation subjects (final table only:
-    # every subject of the dataset is in it)
-    counts: Dict[str, int] = {}
-    if ce is not None and final:
-        for subject in subjects:
-            files = correncoder_cache_files(ce, root, dataset, subject)
-            if files:
-                counts[subject] = int(len(correncoder_windows(files)))
-    epochs_configured = int(getattr(ce, "EPOCHS", CORRENCODER_EPOCHS)) if ce is not None else CORRENCODER_EPOCHS
+    parameters = float(count_parameters(ce.Correncoder_model())) if ce is not None else float("nan")
     folds = {}
-    for row in frame.itertuples(index=False):
-        subject = str(row.Subject)
-        seconds = getattr(row, "Elapsed_Sec_From_Subject_Start", float("nan"))
-        if not finite(seconds):
+    for path in sorted((root / "Fold_Results").glob("*_summary.json")):
+        summary = read_json(path) or {}
+        subject = str(summary.get("Subject", path.name[: -len("_summary.json")]))
+        if not finite(summary.get("Training_Seconds")):
             skipped.append({"Dataset": dataset, "Model": CORRENCODER, "Subject": subject,
-                            "Reason": f"no Elapsed_Sec_From_Subject_Start in {table.name}"})
+                            "Reason": "no Training_Seconds in the fold summary"})
             continue
-        train_windows = float("nan")
-        if len(counts) == len(subjects):
-            train, _ = ce.select_validation_subjects(subjects, subject)
-            train_windows = int(sum(counts[s] for s in train))
-        folds[subject_key(subject)] = {"Subject": subject, "Training_Seconds": float(seconds),
-                                       "Epochs": float("nan"), "Epochs_Configured": epochs_configured,
-                                       "Train_Windows": train_windows,
-                                       "Parameters": float(getattr(row, "Trainable_Params", float("nan"))),
+        epochs = int((summary.get("Settings") or {}).get("Epochs", CORRENCODER_EPOCHS))
+        if not finite(parameters):  # the script not loaded: counted from the stored model
+            parameters = state_parameters(root / "Models" / f"model_sub{subject}.pth")
+        folds[subject_key(subject)] = {"Subject": subject, "Training_Seconds": float(summary["Training_Seconds"]),
+                                       "Epochs": epochs, "Epochs_Configured": epochs,
+                                       "Train_Windows": summary.get("Train_Windows"), "Parameters": parameters,
                                        "Source": str(root)}
-    print(f"Deep Corr-Encoder {dataset}: {len(folds)} folds with a recorded time ({table})"
-          + ("" if final else " - the dataset has not finished (running table)"), flush=True)
+    print(f"Deep Corr-Encoder {dataset}: {len(folds)} folds with a recorded training time ({root})", flush=True)
     return folds
 
 
 def correncoder_inference(args, dataset: str, folds: Dict[str, dict], timer: Timer, device: torch.device,
                           out_root: Path, skipped: List[dict], ce) -> None:
-    """Inference per window with the stored models (measured here; kept and reused)."""
+    """Inference per window with the stored models (measured here; kept and reused): every 9.6 s test window shifted
+    by 1 s of the held-out subject's 30 Hz PPG stored with its predictions, min-max scaled to [-1, 1], in batches of
+    512 per recording (predict() of 261107)."""
     todo = {}
     for key, fold in folds.items():
         path = out_root / "Inference_Times" / CORRENCODER_STORE / dataset / f"{safe_name(fold['Subject'])}.json"
@@ -594,41 +557,50 @@ def correncoder_inference(args, dataset: str, folds: Dict[str, dict], timer: Tim
             skipped.append({"Dataset": dataset, "Model": CORRENCODER, "Subject": folds[key]["Subject"],
                             "Reason": f"{CORRENCODER_SCRIPT} not loaded: no inference measured"})
         return
-    config = correncoder_config(ce)
-    model = ce.build_model_from_config(config)[0].to(device).eval()
+    model = ce.Correncoder_model().to(device).eval()
     parameters = count_parameters(model)
     root = correncoder_root(args, dataset)
-    batch = int(ce.BATCH_SIZE)
+    batch = int(ce.PREDICT_BATCH)
     for key, path in todo.items():
         fold = folds[key]
         subject = fold["Subject"]
-        checkpoint = root / "Models" / f"{ce.safe_tag(subject)}_{config['name']}_best.pth"
-        files = correncoder_cache_files(ce, root, dataset, subject)
-        if not checkpoint.is_file() or not files:
+        checkpoint = root / "Models" / f"model_sub{subject}.pth"
+        stored = root / "Predictions" / f"{subject}_outputs.npz"
+        if not checkpoint.is_file() or not stored.is_file():
             skipped.append({"Dataset": dataset, "Model": CORRENCODER, "Subject": subject,
-                            "Reason": "no stored model" if not checkpoint.is_file() else
-                            "no preprocessing cache (Processed_Subject_Cache) for the test windows"})
+                            "Reason": f"no stored model ({checkpoint.name})" if not checkpoint.is_file() else
+                            f"no stored predictions with the test PPG ({stored.name})"})
             continue
-        # build_split_arrays of the run: the windows z-scored one by one, clipped at +-INPUT_CLIP_VALUE
-        inputs = ce.to_channel_tensor(ce.instance_zscore_normalize(correncoder_windows(files),
-                                                                   clip_value=ce.INPUT_CLIP_VALUE))
+        windows = []
+        with np.load(stored, allow_pickle=False) as data:
+            names = sorted((k for k in data.files if re.fullmatch(r"recording\d+_ppg", k)),
+                           key=lambda k: int(re.findall(r"\d+", k)[0]))
+            for name in names:
+                ppg = data[name].astype(np.float64)
+                starts = ce.test_starts(len(ppg))
+                if starts:
+                    stack = np.stack([ppg[s:s + ce.SEGMENT_LEN] for s in starts])
+                    windows.append(torch.from_numpy(ce.scale(stack, ce.PPG_RANGE)[0][:, None, :].astype("float32")))
+        if not windows:
+            skipped.append({"Dataset": dataset, "Model": CORRENCODER, "Subject": subject,
+                            "Reason": f"no test window in {stored.name}"})
+            continue
         model.load_state_dict(torch.load(checkpoint, map_location=device))
         model.eval()
 
         def run() -> None:
-            with torch.no_grad():  # the test prediction of train_one_model (batches of 32, AMP on the GPU)
-                for x in batched(inputs, batch):
-                    with ce.autocast_context():
-                        pred = model(x.to(device))
-                    pred.squeeze(1).float().cpu()
+            with torch.no_grad():  # predict() of 261107, recording by recording
+                for recording_windows in windows:
+                    for x in batched(recording_windows, batch):
+                        model(x.to(device))[:, 0, :].cpu()
 
         set_backend("correncoder")
         others = gpu_used_by_others(device)
         seconds, runs = timer((CORRENCODER, dataset), run)
-        count = int(len(inputs))
+        count = int(sum(len(w) for w in windows))
         record = {"Test_Windows": count, "Inference_Seconds": seconds, "Inference_Runs": runs,
-                  "Parameters": parameters, "Inference_Batch": batch, "Window_Sec": float(ce.WIN_SEC),
-                  "Window_Shift_Sec": float(ce.STRIDE_SEC), "Mixed_Precision": bool(ce.AMP_ENABLED),
+                  "Parameters": parameters, "Inference_Batch": batch,
+                  "Window_Sec": ce.SEGMENT_LEN / float(ce.CORR_FS), "Window_Shift_Sec": ce.TEST_HOP / float(ce.CORR_FS),
                   "Inference_Device": device_name(device), "GPU_Used_By_Others_GB": others,
                   "Measured": time.strftime("%Y-%m-%d %H:%M:%S")}
         write_json(path, record)
@@ -636,7 +608,7 @@ def correncoder_inference(args, dataset: str, folds: Dict[str, dict], timer: Tim
         print(f"  Deep Corr-Encoder {dataset} {subject}: {count} windows, {seconds / count * 1000:.3f} ms per window"
               + (f" (GPU memory of other programs {others:.1f} GB)" if finite(others) and others > 0.5 else ""),
               flush=True)
-        del inputs
+        del windows
     del model
     release(device)
 
@@ -675,13 +647,25 @@ def respdiff_folds(args, dataset: str, skipped: List[dict]) -> Dict[str, dict]:
 
 
 def respdiff_parameters(args) -> Tuple[float, str]:
+    """Parameters of RespDiff: the model of the official script; when the script is not found or not loaded, the
+    values of a stored final model without its one buffer (alpha_torch, 50 values)."""
     try:
         script = find_script(RESPDIFF_SCRIPTS, args.respdiff_script, [args.respdiff_run_root])
         rd = load_script(script)
         return float(count_parameters(rd.DiffusionPipeline(rd.VARIANTS[args.respdiff_variant],
-                                                           torch.device("cpu")))), script.name
+                                                           torch.device("cpu")))), f"counted from {script.name}"
     except Exception as exc:
-        return float("nan"), f"not counted ({exc})"
+        reason = f"{type(exc).__name__}: {exc}"
+    root = Path(args.respdiff_run_root) / args.respdiff_variant
+    for path in sorted(root.glob("*/Models/*_final.pth")):
+        count = state_parameters(path, buffers=("alpha_torch",))
+        if finite(count):
+            print(f"RespDiff parameters: the official script was not loaded ({reason}); counted from the stored model "
+                  f"{path}", flush=True)
+            return count, f"counted from the stored model {path.name} (script not loaded: {reason})"
+    print(f"RespDiff parameters not counted: the official script was not loaded ({reason}) and no stored model was "
+          f"read under {root}", flush=True)
+    return float("nan"), f"not counted ({reason})"
 
 
 def respdiff_inference(args, dataset: str, folds: Dict[str, dict], timer: Timer, device: torch.device,
@@ -814,7 +798,7 @@ def fold_rows(dataset: str, key: str, proposed: dict, correncoder: dict, respdif
     for row in rows:
         row.setdefault("Recorded_Inference_Ms_per_Window", float("nan"))
         row.update({"Dataset": dataset, "Fold": key, "Issue_Subject": is_issue(dataset, row["Subject"])})
-        epochs = row["Epochs_Trained"]  # Deep Corr-Encoder: not recorded by its run
+        epochs = row["Epochs_Trained"]
         row["Training_Seconds_per_Epoch"] = (row["Training_Seconds_per_Fold"] / int(epochs)
                                              if finite(epochs) and int(epochs) > 0 else float("nan"))
         windows = row["Test_Windows"]
@@ -946,7 +930,7 @@ def statistics(folds: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Training time and inference time of the proposed model (261007 / "
-                                            "261013), the Deep Corr-Encoder (261106) and RespDiff (official code, the "
+                                            "261013), the Deep Corr-Encoder (261107) and RespDiff (official code, the "
                                             "finished 400-epoch folds), with Friedman and Bonferroni-corrected "
                                             "Wilcoxon tests; nothing is trained")
     p.add_argument("--datasets", nargs="+", choices=list(DATASETS), default=list(DATASETS))
@@ -1026,8 +1010,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     try:
         ce, ce_script = correncoder_module(args, device)
         ce_text = str(ce_script)
-    except Exception as exc:  # the recorded times are still read; no inference or train windows
-        ce, ce_text = None, f"not loaded ({exc})"
+    except Exception as exc:  # the recorded times are still read; no inference
+        ce, ce_text = None, f"not loaded ({type(exc).__name__}: {exc})"
         print(f"Deep Corr-Encoder: {CORRENCODER_SCRIPT} {ce_text}", flush=True)
     timer = Timer(device, args.repeats, args.warmup)
     rows, skipped, coverage = [], [], []
@@ -1075,24 +1059,21 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         ("Folds", f"the subjects every model has (RespDiff finished, {args.respdiff_epochs} epochs), {subject_set}"),
         ("Training time per fold", "Proposed: Elapsed_Sec of every member summary (its training and its test "
                                    "prediction and scoring), summed over the fold's members (ensemble) or m0 (single); "
-                                   "Deep Corr-Encoder (261106): Elapsed_Sec_From_Subject_Start of its per-subject "
-                                   "table (the fold's training loop and its test prediction and scoring); RespDiff: "
-                                   "Training_Seconds (sum of its epoch times)"),
-        ("Training time per epoch", "training time of the fold / epochs trained (ensemble: all its members' epochs); "
-                                    "Deep Corr-Encoder: none (its run does not record the epochs trained), left out of "
-                                    "the tests of this measure"),
+                                   "Deep Corr-Encoder (261107): Training_Seconds of its fold summary (train_fold, 80 "
+                                   "epochs); RespDiff: Training_Seconds (sum of its epoch times)"),
+        ("Training time per epoch", "training time of the fold / epochs trained (ensemble: all its members' epochs)"),
         ("Inference time per window", f"Proposed and Deep Corr-Encoder measured on {device_name(device)} with the "
                                       f"stored models: median of {args.repeats} runs after {args.warmup} warm-up "
                                       "run(s) per model and dataset, kept in Inference_Times (reused); Proposed 10 s "
-                                      "windows, batch 48; Deep Corr-Encoder 10 s windows (125 Hz) from its "
-                                      "preprocessing cache, batch 32, mixed precision (AMP) on the GPU as its run; "
+                                      "windows, batch 48; Deep Corr-Encoder 9.6 s windows every 1 s (30 Hz) of its "
+                                      "stored test PPG, batch 512 per recording; "
                                       + ("RespDiff measured here with its stored final models on its stored test "
                                          f"segments ({args.respdiff_repeats} run(s), warm-up one batch), the recorded "
                                          "time next to it" if args.measure_respdiff else
                                          "RespDiff: Sampling_Seconds / Segments of its run")
                                       + " (DDPM 50 x 100 samples, batch 64, 5 s segments)"),
         ("Inference time per recording minute", "ms per window / 1000 x 60 / window shift (windows per minute: "
-                                                "Proposed 6, Deep Corr-Encoder 6, RespDiff 12)"),
+                                                "Proposed 6, Deep Corr-Encoder 60, RespDiff 12)"),
         ("GPU settings per model", "; ".join(f"{k}: {v}" for k, v in BACKENDS.items())),
         ("GPU memory of other programs at the start", f"{others:.2f} GB" if finite(others) else "n/a"),
         ("Statistics", "Friedman test for model comparisons (folds as blocks); post-hoc two-sided Wilcoxon signed-rank "
@@ -1100,9 +1081,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                        "p < 0.05 (*), p < 0.01 (**), ns otherwise"),
         ("Comparison sets", "; ".join(f"{k}: {', '.join(v)}" for k, v in COMPARISON_SETS.items())),
         ("Sources", f"Proposed {args.root_261007} (CapnoBase), {args.root_261013} (BIDMC, STEAM2); Deep Corr-Encoder "
-                    f"{Path(args.correncoder_root) / CORRENCODER_FOLDER} (model 01_low; script {ce_text}); RespDiff "
+                    f"{args.correncoder_root} (script {ce_text}); RespDiff "
                     f"{args.respdiff_run_root} ({args.respdiff_variant})"),
-        ("RespDiff parameters", f"counted from {respdiff_script}"),
+        ("RespDiff parameters", respdiff_script),
         ("PyTorch / Python", f"{torch.__version__} / {platform.python_version()}"),
         ("MAE issue subjects", "; ".join(f"{d} {', '.join(ISSUE_SUBJECTS[d])}" for d in DATASETS)),
     ], columns=["Item", "Value"])
@@ -1123,7 +1104,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     print("\nModels:")
     for row in models.itertuples(index=False):
-        print(f"  {row.Model:<24} {row.Parameters:>12,} parameters, {row.Models_Trained_per_Fold} model(s) per fold, "
+        count = f"{int(row.Parameters):,}" if finite(row.Parameters) else "not counted"
+        print(f"  {row.Model:<24} {count:>12} parameters, {row.Models_Trained_per_Fold} model(s) per fold, "
               f"epochs {row.Epochs_Configured_per_Model} (trained {row.Epochs_Trained_per_Fold})")
     print("\nFolds compared: " + "; ".join(f"{r.Dataset} {r.Compared_Folds} (RespDiff finished "
                                            f"{r.RespDiff_Finished_Folds})" for r in coverage_frame.itertuples()))
