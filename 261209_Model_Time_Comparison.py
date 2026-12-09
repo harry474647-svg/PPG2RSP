@@ -320,6 +320,50 @@ def batched(inputs: torch.Tensor, batch: int):
         yield inputs[start:start + int(batch)]
 
 
+# The timed inference of every model: a function of no arguments (timed by Timer) made from the values it uses.
+
+def proposed_runner(members: Sequence[nn.Module], inputs: torch.Tensor, batch: int,
+                    device: torch.device) -> Callable[[], None]:
+    """Proposed: the members on every test window in batches, their outputs averaged (one member = single model)."""
+    def run() -> None:
+        with torch.no_grad():
+            for x in batched(inputs, batch):
+                x = x.to(device)
+                torch.stack([m(x) for m in members]).mean(dim=0).cpu()
+    return run
+
+
+def correncoder_runner(model: nn.Module, windows: Sequence[torch.Tensor], batch: int,
+                       device: torch.device) -> Callable[[], None]:
+    """Deep Corr-Encoder: predict() of 261107, recording by recording, in batches."""
+    def run() -> None:
+        with torch.no_grad():
+            for recording_windows in windows:
+                for x in batched(recording_windows, batch):
+                    model(x.to(device))[:, 0, :].cpu()
+    return run
+
+
+def respdiff_runner(rd, model: nn.Module, inputs: torch.Tensor, batch: int, n_samples: int, micro: int, seed: int,
+                    device: torch.device) -> Callable[[], None]:
+    """RespDiff: test_fold of the official code - batches of 64 in order, DDPM sampling, the samples averaged."""
+    def run() -> None:
+        rd.set_seed(seed)
+        with torch.no_grad():
+            for x in batched(inputs, batch):
+                model.sample(x.to(device), RESPDIFF_SAMPLING, n_samples, micro)[:, :, 0, :].mean(dim=1).numpy()
+    return run
+
+
+def respdiff_warm(model: nn.Module, inputs: torch.Tensor, batch: int, n_samples: int, micro: int,
+                  device: torch.device) -> Callable[[], None]:
+    """RespDiff warm-up: one batch."""
+    def warm() -> None:
+        with torch.no_grad():
+            model.sample(inputs[:batch].to(device), RESPDIFF_SAMPLING, n_samples, micro)
+    return warm
+
+
 class Timer:
     """An untimed warm-up before the first fold of every model and dataset, then --repeats timed runs (median)."""
 
@@ -366,7 +410,7 @@ def proposed_training(args, dataset: str, skipped: List[dict]) -> Dict[str, dict
     source = SOURCE[dataset]
     root = Path(args.root_261007 if source == "261007" else args.root_261013)
     mod, spec, script = proposed_module(args, dataset)
-    key, label = KEYS[dataset], dataset
+    key = KEYS[dataset]
     if source == "261007":
         summaries = mod.condition_root(root, VARIANT_261007, spec, key) / "Fold_Summaries"
         subjects = sorted(p.name[: -len("_m0_summary.json")] for p in summaries.glob("*_m0_summary.json"))
@@ -453,19 +497,12 @@ def proposed_inference(args, dataset: str, folds: Dict[str, dict], timer: Timer,
             continue
         test = mod.SubjectWindowDataset(data, [subject], "test", False)
         inputs = torch.stack([test[i][0] for i in range(len(test))]).float()
-
-        def run_members(members: Sequence[nn.Module]) -> Callable[[], None]:
-            def run() -> None:
-                with torch.no_grad():
-                    for x in batched(inputs, args.proposed_batch):
-                        x = x.to(device)
-                        torch.stack([m(x) for m in members]).mean(dim=0).cpu()
-            return run
-
         set_backend("proposed")
         others = gpu_used_by_others(device)
-        single, single_runs = timer((SINGLE, dataset), run_members(models[:1]))
-        ensemble, ensemble_runs = timer((ENSEMBLE, dataset), run_members(models))
+        single, single_runs = timer((SINGLE, dataset),
+                                    proposed_runner(models[:1], inputs, args.proposed_batch, device))
+        ensemble, ensemble_runs = timer((ENSEMBLE, dataset),
+                                        proposed_runner(models, inputs, args.proposed_batch, device))
         record = {"Test_Windows": int(len(inputs)), "Inference_Seconds_Single": single,
                   "Inference_Seconds_Ensemble": ensemble, "Inference_Runs_Single": single_runs,
                   "Inference_Runs_Ensemble": ensemble_runs, "Parameters_Single": parameters,
@@ -487,7 +524,7 @@ def proposed_inference(args, dataset: str, folds: Dict[str, dict], timer: Timer,
 # Deep Corr-Encoder (261107_DeepCorrencoder_PaperVersion_v1)
 # ===========================================================================
 
-def correncoder_module(args, device: torch.device):
+def correncoder_module(args):
     """The 261107 script (its model Correncoder_model, test windows, scaling and batch); the copy in its results
     folder first."""
     in_run = Path(args.correncoder_root) / CORRENCODER_SCRIPT
@@ -587,16 +624,9 @@ def correncoder_inference(args, dataset: str, folds: Dict[str, dict], timer: Tim
             continue
         model.load_state_dict(torch.load(checkpoint, map_location=device))
         model.eval()
-
-        def run() -> None:
-            with torch.no_grad():  # predict() of 261107, recording by recording
-                for recording_windows in windows:
-                    for x in batched(recording_windows, batch):
-                        model(x.to(device))[:, 0, :].cpu()
-
         set_backend("correncoder")
         others = gpu_used_by_others(device)
-        seconds, runs = timer((CORRENCODER, dataset), run)
+        seconds, runs = timer((CORRENCODER, dataset), correncoder_runner(model, windows, batch, device))
         count = int(sum(len(w) for w in windows))
         record = {"Test_Windows": count, "Inference_Seconds": seconds, "Inference_Runs": runs,
                   "Parameters": parameters, "Inference_Batch": batch,
@@ -720,20 +750,12 @@ def respdiff_inference(args, dataset: str, folds: Dict[str, dict], timer: Timer,
         micro = int(fold.get("Sample_Micro_Batch") or rd.SAMPLE_MICRO_BATCH)
         batch = int(rd.TEST_BATCH)
         seed = rd.stable_seed("261124-respdiff-sample", variant.name, KEYS[dataset], subject, RESPDIFF_SAMPLING)
-
-        def run() -> None:  # test_fold of the official code: batches of 64 in order, 100 samples averaged
-            rd.set_seed(seed)
-            with torch.no_grad():
-                for x in batched(inputs, batch):
-                    model.sample(x.to(device), RESPDIFF_SAMPLING, n_samples, micro)[:, :, 0, :].mean(dim=1).numpy()
-
-        def warm() -> None:  # one batch
-            with torch.no_grad():
-                model.sample(inputs[:batch].to(device), RESPDIFF_SAMPLING, n_samples, micro)
-
         set_backend("respdiff")
         others = gpu_used_by_others(device)
-        seconds, runs = timer((RESPDIFF, dataset), run, warm=warm, repeats=args.respdiff_repeats)
+        seconds, runs = timer((RESPDIFF, dataset),
+                              respdiff_runner(rd, model, inputs, batch, n_samples, micro, seed, device),
+                              warm=respdiff_warm(model, inputs, batch, n_samples, micro, device),
+                              repeats=args.respdiff_repeats)
         record = {"Inference_Seconds": seconds, "Inference_Runs": runs, "Measured_Windows": int(len(inputs)),
                   "Inference_Device": device_name(device), "GPU_Used_By_Others_GB": others,
                   "Measured": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -1008,7 +1030,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
               flush=True)
     respdiff_count, respdiff_script = respdiff_parameters(args)
     try:
-        ce, ce_script = correncoder_module(args, device)
+        ce, ce_script = correncoder_module(args)
         ce_text = str(ce_script)
     except Exception as exc:  # the recorded times are still read; no inference
         ce, ce_text = None, f"not loaded ({type(exc).__name__}: {exc})"
