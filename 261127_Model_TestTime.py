@@ -726,15 +726,28 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     return p.parse_args(list(sys.argv[1:] if argv is None else argv))
 
 
-def write_excel(path: Path, sheets: Dict[str, pd.DataFrame]) -> Path:
-    try:
-        with pd.ExcelWriter(path) as writer:
-            for name, frame in sheets.items():
-                frame.to_excel(writer, sheet_name=name, index=False)
-        return path
-    except PermissionError:  # open in Excel: written next to it
-        other = path.with_name(f"{path.stem}_{time.strftime('%Y%m%d_%H%M%S')}{path.suffix}")
-        return write_excel(other, sheets)
+def write_excel(path: Path, sheets: Dict[str, pd.DataFrame]) -> Optional[Path]:
+    """The workbook, built in memory: openpyxl (or xlsxwriter in memory). pandas' default engine xlsxwriter writes
+    temporary files to the Windows Temp folder and fails when it cannot delete them (WinError 5 / FileCreateError,
+    e.g. a virus scanner holding the file). A workbook open in Excel: written next to it with the time in its name.
+    When no workbook can be written, a message: the CSV files (written first) hold the same tables."""
+    targets = [path, path.with_name(f"{path.stem}_{time.strftime('%Y%m%d_%H%M%S')}{path.suffix}")]
+    engines = (("openpyxl", {}), ("xlsxwriter", {"engine_kwargs": {"options": {"in_memory": True}}}))
+    errors = []
+    for target in targets:
+        for engine, options in engines:
+            try:
+                with pd.ExcelWriter(target, engine=engine, **options) as writer:
+                    for name, frame in sheets.items():
+                        frame.to_excel(writer, sheet_name=name, index=False)
+                return target
+            except PermissionError as exc:  # open in Excel: the next name
+                errors.append(f"{target.name}: {exc}")
+                break
+            except Exception as exc:  # engine missing or failing: the next engine
+                errors.append(f"{engine}: {type(exc).__name__}: {exc}")
+    print("Excel file not written (" + "; ".join(errors) + "); the CSV files have the same tables", flush=True)
+    return None
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
@@ -786,15 +799,16 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                                  "RespDiff 3.75 windows per minute of recording"),
         ("MAE issue subjects", "; ".join(f"{d} {', '.join(ISSUE_SUBJECTS[d])}" for d in DATASETS)),
     ], columns=["Item", "Value"])
+    summary.to_csv(out_root / "Summary.csv", index=False, encoding="utf-8-sig")  # first: kept if Excel fails
+    folds.to_csv(out_root / "Folds.csv", index=False, encoding="utf-8-sig")
     path = write_excel(out_root / f"{NAME}.xlsx", {"Summary": summary, "Folds": folds, "Skipped": skipped,
                                                    "Settings": settings})
-    summary.to_csv(out_root / "Summary.csv", index=False, encoding="utf-8-sig")
-    folds.to_csv(out_root / "Folds.csv", index=False, encoding="utf-8-sig")
     print(f"\nTest time ({subject_set}; mean ± SD (median)):")
     for row in summary.itertuples(index=False):
         print(f"  {row.Dataset:<13} {row.Model:<30} {row.Folds:3d} folds: {row.Test_Seconds_per_Fold} s per fold, "
               f"{row.Ms_per_Window} ms per window, {row.Seconds_per_Recording_Minute} s per recording minute")
-    print(f"\n{len(folds)} timed folds, {len(skipped)} skipped; table: {path}")
+    print(f"\n{len(folds)} timed folds, {len(skipped)} skipped; tables: {path or 'the CSV files'} (CSV files in "
+          f"{out_root})")
 
 
 if __name__ == "__main__":

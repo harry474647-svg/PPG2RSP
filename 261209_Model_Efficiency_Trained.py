@@ -778,14 +778,28 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     return p.parse_args(list(sys.argv[1:] if argv is None else argv))
 
 
-def write_excel(path: Path, sheets: Dict[str, pd.DataFrame]) -> Path:
-    try:
-        with pd.ExcelWriter(path) as writer:
-            for name, frame in sheets.items():
-                frame.to_excel(writer, sheet_name=name, index=False)
-        return path
-    except PermissionError:  # open in Excel: written next to it
-        return write_excel(path.with_name(f"{path.stem}_{time.strftime('%Y%m%d_%H%M%S')}{path.suffix}"), sheets)
+def write_excel(path: Path, sheets: Dict[str, pd.DataFrame]) -> Optional[Path]:
+    """The workbook, built in memory: openpyxl (or xlsxwriter in memory). pandas' default engine xlsxwriter writes
+    temporary files to the Windows Temp folder and fails when it cannot delete them (WinError 5 / FileCreateError,
+    e.g. a virus scanner holding the file). A workbook open in Excel: written next to it with the time in its name.
+    When no workbook can be written, a message: the CSV files (written first) hold the same tables."""
+    targets = [path, path.with_name(f"{path.stem}_{time.strftime('%Y%m%d_%H%M%S')}{path.suffix}")]
+    engines = (("openpyxl", {}), ("xlsxwriter", {"engine_kwargs": {"options": {"in_memory": True}}}))
+    errors = []
+    for target in targets:
+        for engine, options in engines:
+            try:
+                with pd.ExcelWriter(target, engine=engine, **options) as writer:
+                    for name, frame in sheets.items():
+                        frame.to_excel(writer, sheet_name=name, index=False)
+                return target
+            except PermissionError as exc:  # open in Excel: the next name
+                errors.append(f"{target.name}: {exc}")
+                break
+            except Exception as exc:  # engine missing or failing: the next engine
+                errors.append(f"{engine}: {type(exc).__name__}: {exc}")
+    print("Excel file not written (" + "; ".join(errors) + "); the CSV files have the same tables", flush=True)
+    return None
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
@@ -835,6 +849,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     skipped_frame = pd.DataFrame(skipped, columns=["Dataset", "Model", "Subject", "Reason"])
     folds = pd.DataFrame(rows)
     if folds.empty:
+        coverage_frame.to_csv(out_root / "Coverage.csv", index=False, encoding="utf-8-sig")
+        skipped_frame.to_csv(out_root / "Skipped.csv", index=False, encoding="utf-8-sig")
         write_excel(out_root / f"{NAME}.xlsx", {"Coverage": coverage_frame, "Skipped": skipped_frame})
         raise SystemExit("No fold that every model has yet (see Coverage).")
     folds["Subject"] = folds["Subject"].astype(str)
@@ -871,13 +887,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
              "Inference_Batch", "Train_Windows", "Epochs_Configured", "Issue_Subject", "Inference_Source",
              "GPU_Used_By_Others_GB", "Source"]
     folds_out = folds[order].sort_values(["Dataset", "Fold", "Model"]).reset_index(drop=True)
+    for name, frame in (("Models", models), ("Coverage", coverage_frame), ("Folds", folds_out),
+                        ("Descriptive", descriptive), ("Friedman", friedman), ("Posthoc", posthoc),
+                        ("Skipped", skipped_frame)):
+        frame.to_csv(out_root / f"{name}.csv", index=False, encoding="utf-8-sig")  # first: kept if Excel fails
     path = write_excel(out_root / f"{NAME}.xlsx", {"Models": models, "Coverage": coverage_frame,
                                                    "Descriptive": descriptive, "Friedman": friedman,
                                                    "Posthoc": posthoc, "Folds": folds_out, "Skipped": skipped_frame,
                                                    "Settings": settings})
-    for name, frame in (("Models", models), ("Coverage", coverage_frame), ("Folds", folds_out),
-                        ("Descriptive", descriptive), ("Friedman", friedman), ("Posthoc", posthoc)):
-        frame.to_csv(out_root / f"{name}.csv", index=False, encoding="utf-8-sig")
 
     print("\nModels:")
     for row in models.itertuples(index=False):
@@ -898,7 +915,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                        & (posthoc.Measure == row.Measure)]
         for r in part.itertuples(index=False):
             print(f"      {r.Model_A} vs {r.Model_B}: p {r.P:.3g}, Bonferroni {r.P_Bonferroni:.3g} {r.Significance}")
-    print(f"\n{len(skipped_frame)} skipped (see Skipped); table: {path}")
+    print(f"\n{len(skipped_frame)} skipped (see Skipped); tables: {path or 'the CSV files'} (CSV files in {out_root})")
 
 
 if __name__ == "__main__":
