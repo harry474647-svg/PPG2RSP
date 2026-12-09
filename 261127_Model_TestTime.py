@@ -7,7 +7,9 @@ Models (stored, as in the comparison of 261108_Wavefom_Comparison)
                      261013 with the weight decay selected in the fold (261013_RRWavNet_STEAM_BIDMC_v1);
                      Members\m{k}\Models\{subject}_best.pth; timed as one model (m0) and as the ensemble of 3 (m0-m2,
                      outputs averaged), as the final results
-  Deep Corr-Encoder  261107_DeepCorrencoder_PaperVersion_v1 (the paper's model): {Dataset}\Models\model_sub{subject}.pth
+  Deep Corr-Encoder  261106_DeepCorrencoder_PaperStyle_All (D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_
+                     PaperStyle_All, BIDMC and CapnoBase by its v2 script, STEAM2 by the first run):
+                     Deep_Correncoder\{Dataset}\Models\{subject}_01_low_best.pth (CorrEncoderNet, 0.1-0.5 Hz PPG input)
   RespDiff           260519_RespDiff_AllDatasets_v3, Baseline (low-band PPG input): {Dataset}\{run tag}\Models\
                      {subject}_baseline_best.pt; CapnoBase first from 261108_RespDiff_CapnoBase_Baseline_v3 (as the
                      waveform comparison); run tag preset_balanced_e90_ss80_ve2_tr2_va2_te1_mtr240_mva160 (80 sampling
@@ -16,8 +18,10 @@ Models (stored, as in the comparison of 261108_Wavefom_Comparison)
 Test windows of the held-out subject, as each model is tested in its own run
   RRWaveNet          10 s windows without overlap (640 samples, 64 Hz), read by the version's own script (its
                      preprocessing; SubjectWindowDataset "test": every kept window, min-max normalized); batch 48
-  Deep Corr-Encoder  9.6 s windows shifted by 1 s (288 samples, 30 Hz), every window min-max scaled to [-1, 1], of the
-                     30 Hz PPG stored with the run (Predictions\{subject}_outputs.npz, recording{k}_ppg); batch 512
+  Deep Corr-Encoder  10 s windows without overlap (1250 samples, 125 Hz) that passed the run's quality check, from its
+                     preprocessing cache (Deep_Correncoder\{Dataset}\Processed_Subject_Cache), z-scored per window and
+                     clipped at +-5 as in the run; batch 32 (its BATCH_SIZE), mixed precision (AMP) on the GPU as its
+                     test prediction
   RespDiff           32 s windows shifted by 16 s (fs 125 Hz CapnoBase / BIDMC, 200 Hz STEAM2) that v3 kept, from v3's
                      preprocessing cache ({Dataset}\Processed_Subject_Cache), z-scored per window as in v3; DDPM
                      sampling with the run's 80 steps; batch 32 (v3's batch size); the count is checked against v3's
@@ -32,7 +36,7 @@ in the batches of the model's run. Not timed: reading and preprocessing the data
   before the first fold of every model and dataset one untimed warm-up run (--warmup).
   Ms_per_Window = Test_Seconds / windows x 1000; Seconds_per_Recording_Minute = the time to cover one minute of a
   recording with the model's test windows = Ms_per_Window / 1000 x 60 / window shift (RRWaveNet 6 windows per minute,
-  Deep Corr-Encoder 60, RespDiff 3.75).
+  Deep Corr-Encoder 6, RespDiff 3.75).
 
 Subjects: every fold with a stored model; the summary leaves out the MAE issue subjects of the final results (CapnoBase
 0115, BIDMC 27, STEAM2 12_YJJ, 22_LMS, 26_CKK; --all-subjects keeps them).
@@ -98,9 +102,11 @@ MEMBERS = (0, 1, 2)
 RRWAVENET_BATCH = 48  # BATCH_SIZE of 261007 / 261013
 RRWAVENET_WINDOW_SEC, RRWAVENET_SHIFT_SEC = 10.0, 10.0
 
-# Deep Corr-Encoder (261107 paper version)
-CORRENCODER_ROOT = WORKSPACE / "261107_DeepCorrencoder_PaperVersion_v1"
-CORRENCODER_SCRIPT = "261107_DeepCorrencoder_PaperVersion_v1.py"
+# Deep Corr-Encoder (261106_DeepCorrencoder_PaperStyle_All, v2)
+CORRENCODER_ROOT = WORKSPACE / "261106_DeepCorrencoder_PaperStyle_All"
+CORRENCODER_SCRIPT = "261106_DeepCorrencoder_PaperStyle_All_v2.py"
+CORRENCODER_FOLDER = "Deep_Correncoder"  # {root}\Deep_Correncoder\{Dataset}
+CORRENCODER_FEATURES = ("low",)  # model 01_low: the 0.1-0.5 Hz PPG input
 
 # RespDiff (260519_RespDiff_AllDatasets_v3, Baseline)
 RESPDIFF_ROOT = Path(r"D:\STEAM\Multimodal_prediction\PPG-RSP\Results\Waveform\Hilbert_OpenDataset"
@@ -477,60 +483,71 @@ def time_rrwavenet(args, dataset: str, chosen: Dict[str, List[str]], rec: Record
 
 
 # ===========================================================================
-# Deep Corr-Encoder (261107 paper version)
+# Deep Corr-Encoder (261106_DeepCorrencoder_PaperStyle_All, v2)
 # ===========================================================================
 
+def correncoder_cache_files(ce, root: Path, dataset: str, subject: str) -> List[Path]:
+    """The run's preprocessing cache of a subject (STEAM2: one file per session piece, stacked by the run)."""
+    cache, key = root / "Processed_Subject_Cache", KEYS[dataset]
+    if dataset == "STEAM2":
+        return sorted(cache.glob(f"{ce.safe_tag(key)}_{ce.safe_tag(subject)}__*_processed.npz"))
+    single = Path(ce.get_cache_path(str(cache), key, subject))
+    return [single] if single.is_file() else []
+
+
 def time_correncoder(args, dataset: str, chosen: Dict[str, List[str]], rec: Recorder) -> None:
-    root = Path(args.correncoder_root)
+    root = Path(args.correncoder_root) / CORRENCODER_FOLDER / dataset
     try:
-        script = find_script(CORRENCODER_SCRIPT, args.correncoder_script, [root])
+        script = find_script(CORRENCODER_SCRIPT, args.correncoder_script, [Path(args.correncoder_root)])
     except FileNotFoundError as exc:
         rec.skip(dataset, "Deep Corr-Encoder", "-", str(exc))
         return
-    ce = load_script(script)
-    label = ce.DATASET_CONFIGS[KEYS[dataset]]["label"]
-    files = sorted((root / label / "Predictions").glob("*_outputs.npz"))
-    print(f"\nDeep Corr-Encoder {dataset}: {len(files)} stored folds under {root / label} ({script.name})", flush=True)
-    if not files:
-        rec.skip(dataset, "Deep Corr-Encoder", "-", f"no stored predictions in {root / label / 'Predictions'}")
-        return
     device = rec.device
-    model = ce.Correncoder_model().to(device).eval()
+    ce = load_script(script)
+    # its module-level device (cuda:0 when there is a GPU): the device used here
+    ce.device = device
+    ce.AMP_ENABLED = bool(ce.USE_AMP) and device.type == "cuda"
+    if device.type == "cuda":
+        torch.cuda.set_device(device)
+    config = next(c for c in ce.MODEL_CONFIGS if tuple(c["feature_keys"]) == CORRENCODER_FEATURES)
+    suffix = f"_{config['name']}_best.pth"
+    checkpoints = sorted((root / "Models").glob(f"*{suffix}"))
+    print(f"\nDeep Corr-Encoder {dataset}: {len(checkpoints)} stored folds under {root} ({script.name})", flush=True)
+    if not checkpoints:
+        rec.skip(dataset, "Deep Corr-Encoder", "-", f"no stored model in {root / 'Models'}")
+        return
+    model = ce.build_model_from_config(config)[0].to(device).eval()
     parameters = count_parameters(model)
-    hop_sec = ce.TEST_HOP / float(ce.CORR_FS)
-    window_sec = ce.SEGMENT_LEN / float(ce.CORR_FS)
-    batch = int(args.correncoder_batch or ce.PREDICT_BATCH)
-    for path in files:
-        subject = path.name[: -len("_outputs.npz")]
+    batch = int(args.correncoder_batch or ce.BATCH_SIZE)
+    for checkpoint in checkpoints:
+        subject = checkpoint.name[: -len(suffix)]
         if not wanted(chosen, dataset, subject):
             continue
-        checkpoint = root / label / "Models" / f"model_sub{subject}.pth"
-        if not checkpoint.exists():
-            rec.skip(dataset, "Deep Corr-Encoder", subject, f"no stored model ({checkpoint})")
+        files = correncoder_cache_files(ce, root, dataset, subject)
+        if not files:
+            rec.skip(dataset, "Deep Corr-Encoder", subject, "no preprocessing cache (Processed_Subject_Cache)")
             continue
-        recordings = []
-        with np.load(path, allow_pickle=False) as stored:
-            for name in sorted(k for k in stored.files if re.fullmatch(r"recording\d+_ppg", k)):
-                ppg = stored[name].astype(np.float64)
-                starts = ce.test_starts(len(ppg))
-                if starts:
-                    windows = np.stack([ppg[s:s + ce.SEGMENT_LEN] for s in starts])
-                    recordings.append(torch.from_numpy(ce.scale(windows, ce.PPG_RANGE)[0][:, None, :]
-                                                       .astype("float32")))
-        if not recordings:
-            rec.skip(dataset, "Deep Corr-Encoder", subject, f"no test window in {path.name}")
-            continue
+        parts = []
+        for path in files:
+            with np.load(path, allow_pickle=False) as cached:
+                parts.append(cached["low"].astype(np.float32))
+        # build_split_arrays of the run: every window z-scored, clipped at +-INPUT_CLIP_VALUE; (windows, 1, 1250)
+        inputs = ce.to_channel_tensor(ce.instance_zscore_normalize(np.concatenate(parts, axis=0),
+                                                                   clip_value=ce.INPUT_CLIP_VALUE))
         model.load_state_dict(torch.load(checkpoint, map_location=device))
         model.eval()
 
         def run() -> None:
-            with torch.no_grad():  # as predict() of 261107: every recording in batches of 512
-                for windows in recordings:
-                    for x in batched(windows, batch):
-                        model(x.to(device))[:, 0, :].cpu()
+            with torch.no_grad():  # the test prediction of train_one_model: batches of 32, AMP on the GPU
+                for x in batched(inputs, batch):
+                    with ce.autocast_context():
+                        pred = model(x.to(device))
+                    pred.squeeze(1).float().cpu()
 
-        rec.measure(dataset, LABELS["correncoder"], subject, run, int(sum(len(r) for r in recordings)), window_sec,
-                    hop_sec, parameters, f"261107 paper version, epoch 80 ({len(recordings)} recordings)")
+        rec.measure(dataset, LABELS["correncoder"], subject, run, len(inputs), float(ce.WIN_SEC), float(ce.STRIDE_SEC),
+                    parameters, f"261106 v2 CorrEncoderNet {config['name']}"
+                                f"{', mixed precision' if ce.AMP_ENABLED else ''} ({len(files)} cache file(s))")
+        del inputs, parts
     del model
     release(device)
 
@@ -693,7 +710,7 @@ def summary_table(folds: pd.DataFrame, datasets: Sequence[str]) -> pd.DataFrame:
 # ===========================================================================
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Test (inference) time of RRWaveNet, the Deep Corr-Encoder (paper version) "
+    p = argparse.ArgumentParser(description="Test (inference) time of RRWaveNet, the Deep Corr-Encoder (261106) "
                                             "and RespDiff v3 with the stored models of every LOSOCV fold")
     p.add_argument("--datasets", nargs="+", choices=list(DATASETS), default=list(DATASETS))
     p.add_argument("--models", nargs="+", choices=list(MODELS), default=list(MODELS))
@@ -717,7 +734,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--respdiff-sample-steps", type=int, default=RESPDIFF_SAMPLE_STEPS)
     p.add_argument("--respdiff-batch", type=int, default=RESPDIFF_BATCH)
     p.add_argument("--rrwavenet-batch", type=int, default=RRWAVENET_BATCH)
-    p.add_argument("--correncoder-batch", type=int, default=None, help="default: PREDICT_BATCH of 261107 (512)")
+    p.add_argument("--correncoder-batch", type=int, default=None, help="default: BATCH_SIZE of 261106 (32)")
     p.add_argument("--capnobase-path", type=Path, default=None)
     p.add_argument("--bidmc-path", type=Path, default=None)
     p.add_argument("--steam2-ppg-dir", type=Path, default=None)
@@ -788,14 +805,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                       f"decay selected in the fold ({args.root_261013}); 10 s windows without overlap; batch "
                       f"{args.rrwavenet_batch}; single model m{args.members[0]} and ensemble of "
                       f"{' '.join(f'm{m}' for m in args.members)} (outputs averaged)"),
-        ("Deep Corr-Encoder", f"261107 paper version ({args.correncoder_root}); 9.6 s windows shifted by 1 s (30 Hz) "
-                              "of the stored 30 Hz PPG, each min-max scaled to [-1, 1]; batch "
-                              f"{args.correncoder_batch or 512} per recording"),
+        ("Deep Corr-Encoder", f"261106_DeepCorrencoder_PaperStyle_All ({Path(args.correncoder_root) / CORRENCODER_FOLDER}"
+                              "), model 01_low; 10 s windows without overlap (125 Hz) from its preprocessing cache, "
+                              f"z-scored; batch {args.correncoder_batch or 32}; mixed precision (AMP) on the GPU"),
         ("RespDiff", f"260519_RespDiff_AllDatasets_v3 Baseline ({args.respdiff_root}; CapnoBase first "
                      f"{args.respdiff_capnobase_root}), run {args.respdiff_run_tag}; 32 s windows shifted by 16 s from "
                      f"v3's preprocessing cache, z-scored; {args.respdiff_sample_steps} sampling steps; batch "
                      f"{args.respdiff_batch}"),
-        ("Per recording minute", "Ms_per_Window / 1000 x 60 / window shift: RRWaveNet 6, Deep Corr-Encoder 60, "
+        ("Per recording minute", "Ms_per_Window / 1000 x 60 / window shift: RRWaveNet 6, Deep Corr-Encoder 6, "
                                  "RespDiff 3.75 windows per minute of recording"),
         ("MAE issue subjects", "; ".join(f"{d} {', '.join(ISSUE_SUBJECTS[d])}" for d in DATASETS)),
     ], columns=["Item", "Value"])
