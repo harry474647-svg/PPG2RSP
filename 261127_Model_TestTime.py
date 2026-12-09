@@ -498,7 +498,9 @@ def correncoder_cache_files(ce, root: Path, dataset: str, subject: str) -> List[
 def time_correncoder(args, dataset: str, chosen: Dict[str, List[str]], rec: Recorder) -> None:
     root = Path(args.correncoder_root) / CORRENCODER_FOLDER / dataset
     try:
-        script = find_script(CORRENCODER_SCRIPT, args.correncoder_script, [Path(args.correncoder_root)])
+        in_run = Path(args.correncoder_root) / CORRENCODER_SCRIPT  # the copy the run was made with, first
+        script = find_script(CORRENCODER_SCRIPT, args.correncoder_script or (in_run if in_run.is_file() else None),
+                             [Path(args.correncoder_root)])
     except FileNotFoundError as exc:
         rec.skip(dataset, "Deep Corr-Encoder", "-", str(exc))
         return

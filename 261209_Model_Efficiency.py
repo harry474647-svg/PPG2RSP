@@ -499,7 +499,9 @@ class CorrEncoderRunner:
     def __init__(self, args, dataset: str, device: torch.device, out_root: Path):
         self.dataset, self.device = dataset, device
         self.key = KEYS[dataset]
-        self.script = find_script(CORRENCODER_SCRIPT, args.correncoder_script, [CORRENCODER_ROOT])
+        in_run = CORRENCODER_ROOT / CORRENCODER_SCRIPT  # the copy the 261106 run was made with, first
+        self.script = find_script(CORRENCODER_SCRIPT, args.correncoder_script or (in_run if in_run.is_file() else None),
+                                  [CORRENCODER_ROOT])
         ce = self.ce = load_script(self.script)
         data_paths(ce, KEYS_BY_KEY, args)
         # its module-level device (cuda:0 when there is a GPU): the device used here

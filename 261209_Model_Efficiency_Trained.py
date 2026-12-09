@@ -480,7 +480,9 @@ def proposed_inference(args, dataset: str, folds: Dict[str, dict], timer: Timer,
 def correncoder_module(args, device: torch.device):
     """The 261106 v2 script (its model, preprocessing cache names, normalisation and validation subjects), set to the
     device used here (its module-level device is cuda:0 when there is a GPU)."""
-    script = find_script([CORRENCODER_SCRIPT], args.correncoder_script, [args.correncoder_root])
+    in_run = Path(args.correncoder_root) / CORRENCODER_SCRIPT  # the copy the run was made with, first
+    script = find_script([CORRENCODER_SCRIPT], args.correncoder_script or (in_run if in_run.is_file() else None),
+                         [args.correncoder_root])
     ce = load_script(script)
     ce.device = device
     ce.AMP_ENABLED = bool(ce.USE_AMP) and device.type == "cuda"
