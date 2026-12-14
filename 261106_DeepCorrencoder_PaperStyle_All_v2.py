@@ -1,49 +1,49 @@
 # -*- coding: utf-8 -*-
 r"""
-261106_DeepCorrencoder_PaperStyle_All_v2: the deep corr-encoder (part A of
-261106_DeepCorrencoder_PaperStyle_All) on BIDMC and CapnoBase, saved in the
-results folder of that run next to its STEAM2 results. The paper-style
-RRWaveNet RR part of that file (part B: RR labels from the reference, RR
-regression, windows of 16 / 32 / 64 s) is removed.
+261106_DeepCorrencoder_PaperStyle_All_v2: the deep corr-encoder of 261106_DeepCorrencoder_PaperStyle_All (v1, part
+A) on CapnoBase, BIDMC and STEAM2, every result in the v2 folder of the 261106 results folder, one sub-folder per
+dataset. The paper-style RRWaveNet RR part of v1 (part B) is not in this file.
 
-Unchanged from 261106_DeepCorrencoder_PaperStyle_All (part A, code as it is
-there): the CorrEncoderNet of the 260504 ablation with only the 0.1-0.5 Hz
-PPG input (model 01_low), the preprocessing (125 Hz, 10 s windows, quality
-check), loss, training, validation subjects, LOSO, the 30 s evaluation, the
-BIDMC and CapnoBase readers (260504) and every output file of a dataset.
+The same code as v1 (part A, unchanged): the CorrEncoderNet of the 260504 ablation with only the 0.1-0.5 Hz PPG
+input (model 01_low, 120,209 parameters = 0.1202 M), the preprocessing (125 Hz, 10 s windows without overlap, quality
+check), loss, training (up to 200 epochs, early stopping with patience 40 after at least 40 epochs, batch 32, AdamW
+2e-4, mixed precision), validation subjects, LOSO, the 30 s evaluation, the CapnoBase / BIDMC / STEAM2 readers and
+every output file of a dataset.
 
-Changed in v2
-  * datasets: BIDMC and CapnoBase (STEAM2 was trained by the first run);
-  * seed 42 at the start of every dataset (the first run set it before
-    STEAM2), so a dataset gives the same run whether or not another dataset
-    ran before it in the same call;
-  * a dataset whose final per-subject table exists is not trained again
-    (STEAM2 of the first run, or a dataset finished before an interruption);
-    --rerun trains it again;
-  * Deep_Correncoder\Combined_Metrics: the tables of every finished dataset of
-    the folder (STEAM2 of the first run and BIDMC / CapnoBase), STEAM2,
-    BIDMC, CapnoBase; the combined files there before are copied to
-    Combined_Metrics\Before_v2_<date_time> first (only when they change).
+Changes from v1 (only how it is run and where it saves)
+  * datasets: CapnoBase, BIDMC and STEAM2 (ACTIVE_DATASETS; --datasets chooses), one after the other;
+  * results: <results folder>\v2\<Dataset>\ (not Deep_Correncoder\, so v1's STEAM2 and the earlier BIDMC results
+    there are kept); the combined tables in <results folder>\v2\Combined_Metrics\;
+  * seed 42 at the start of every dataset (v1 sets it once before its one dataset, STEAM2), so a dataset gives the
+    same run whatever ran before it in the same call;
+  * the per-subject tables also give Epochs_Trained (the epochs the fold's training ran, early stopping included),
+    so that the training time per epoch can be computed; the training itself is not changed;
+  * a dataset whose final per-subject table is in the v2 folder is not trained again when the file runs again
+    (--rerun trains it again).
 
-Results folder (this file is meant to sit in it and be run from it)
-  D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All
-    261106_DeepCorrencoder_PaperStyle_All_v2.py   this file
-    Deep_Correncoder\STEAM2\                       first run (read, not changed)
-    Deep_Correncoder\BIDMC\, Deep_Correncoder\CapnoBase\
-        Models, Learning_Curves, Waveform_Comparison_30sec, Metrics,
-        Processed_Subject_Cache (as STEAM2)
-    Deep_Correncoder\Combined_Metrics\             LOSO_CorrEncoder_Ablation_AllDatasets_*.csv
-    RRWaveNet_PaperStyle_RR\                       not touched
-The results folder is the folder of this file, or else the current folder,
-when it is named 261106_DeepCorrencoder_PaperStyle_All; otherwise OUTPUT_ROOT.
---output-root sets another one.
+Results folder (D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All, where this file sits)
+  261106_DeepCorrencoder_PaperStyle_All.py, 261106_DeepCorrencoder_PaperStyle_All_v2.py (this file)
+  Deep_Correncoder\                      the earlier results (v1 STEAM2, the earlier v2 BIDMC): not touched
+  RRWaveNet_PaperStyle_RR\               not touched
+  v2\                                    the results of this file
+    CapnoBase\, BIDMC\, STEAM2\          one folder per dataset:
+        Models\{subject}_01_low_best.pth          the best model of every LOSO fold
+        Learning_Curves\{subject}_01_low_loss.png
+        Waveform_Comparison_30sec\{subject}\      30 s comparison figures
+        Metrics\LOSO_CorrEncoder_Ablation_PerSubject.csv / _PerSegment.csv / _Summary.csv (when every subject is
+                done) and _Running.csv / _Segment_Running.csv (after every subject)
+        Processed_Subject_Cache\                  the preprocessed windows of every subject
+    Combined_Metrics\LOSO_CorrEncoder_Ablation_AllDatasets_PerSubject.csv / _PerSegment.csv / _Summary.csv
+                                         every dataset finished in v2\
+The results folder is the folder of this file, or else the current folder, when it is named
+261106_DeepCorrencoder_PaperStyle_All; otherwise OUTPUT_ROOT. --output-root sets another one.
 
 Run (in D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All):
-  python 261106_DeepCorrencoder_PaperStyle_All_v2.py
+  python 261106_DeepCorrencoder_PaperStyle_All_v2.py       (Spyder: runfile, no options needed)
 Options:
-  --datasets bidmc capnobase    datasets (default; steam2 can be given too)
-  --output-root <folder>        results folder
-  --rerun                       train a finished dataset again
+  --datasets capnobase bidmc steam2   datasets, in this order (default all three)
+  --output-root <folder>              results folder (v2\ is made in it)
+  --rerun                             train a dataset finished in v2\ again
 """
 
 from __future__ import annotations
@@ -63,7 +63,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import argparse
-import shutil
 from collections import Counter
 from contextlib import nullcontext
 from itertools import combinations
@@ -88,7 +87,7 @@ AutoEncoder_AllCases experiment and changes the data pipeline to open datasets:
 - CapnoBase: plethysmography -> CO2-derived respiration
 - STEAM2: PPG -> respiratory belt (RSP)   [added in 261106]
 
-261106 ran STEAM2; v2 runs BIDMC and CapnoBase (ACTIVE_DATASETS). Only the
+v1 ran STEAM2; v2 runs CapnoBase, BIDMC and STEAM2 (ACTIVE_DATASETS). Only the
 0.1-0.5 Hz PPG input ("low", model 01_low; ACTIVE_FEATURE_SETS): the
 high-band and Hilbert inputs are not trained. Everything else (preprocessing, quality check, model, loss,
 training, validation subjects, 30 s evaluation, outputs) is that of
@@ -146,12 +145,12 @@ BIDMC_DATA_PATH = (
 CAPNOBASE_CSV_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Opendata\Capnobase\data\csv"
 STEAM2_PPG_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\PPG\2back_raw_v2"
 STEAM2_RSP_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\RSP\2back_raw_v2"
-# Deep_Correncoder folder of the results folder of 261106_DeepCorrencoder_PaperStyle_All
-# (set again by the runner from the results folder; the BIDMC / CapnoBase results of
-# 260504 in CorrEncoder_OpenDataset_v1 are elsewhere and not touched).
-SAVE_ROOT = r"D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All\Deep_Correncoder"
+# v2 folder of the results folder of 261106_DeepCorrencoder_PaperStyle_All, one sub-folder per
+# dataset (set again by the runner from the results folder; Deep_Correncoder\ of the earlier
+# runs and the BIDMC / CapnoBase results of 260504 in CorrEncoder_OpenDataset_v1 are not touched).
+SAVE_ROOT = r"D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All\v2"
 
-ACTIVE_DATASETS = ["bidmc", "capnobase"]
+ACTIVE_DATASETS = ["capnobase", "bidmc", "steam2"]
 
 DATASET_CONFIGS = {
     "bidmc": {
@@ -1645,6 +1644,7 @@ def run_dataset_ablation(dataset_key):
                     "Waveform_MAE_Overall": overall["mae"],
                     "Best_Val_Loss": output["best_val_loss"],
                     "Trainable_Params": output["trainable_params"],
+                    "Epochs_Trained": len(output["train_losses"]),
                     "Elapsed_Sec_From_Subject_Start": elapsed,
                 }
             )
@@ -1720,53 +1720,22 @@ def dataset_finished(dataset_key):
 
 
 def write_combined_metrics():
-    """Combined_Metrics: the tables of every finished dataset of SAVE_ROOT. A dataset without its
-    own final tables keeps its rows of the combined tables there before (if any)."""
+    """v2\\Combined_Metrics: the final tables of every dataset finished in the v2 folder (in this call or an
+    earlier one), STEAM2, BIDMC, CapnoBase."""
     combined_metric_dir = os.path.join(SAVE_ROOT, "Combined_Metrics")
     os.makedirs(combined_metric_dir, exist_ok=True)
-    texts, included = {}, {}
+    finished = [dataset_key for dataset_key in COMBINED_ORDER if dataset_finished(dataset_key)]
     for table, name in COMBINED_TABLES.items():
-        old_path = os.path.join(combined_metric_dir, name)
-        old = pd.read_csv(old_path, dtype={"Subject": str}) if os.path.isfile(old_path) else pd.DataFrame()
-        parts = []
-        for dataset_key in COMBINED_ORDER:
-            label = DATASET_CONFIGS[dataset_key]["label"]
-            if dataset_finished(dataset_key):
-                parts.append(pd.read_csv(dataset_table_path(dataset_key, table), dtype={"Subject": str}))
-                included.setdefault(label, "finished in this folder")
-            elif not old.empty and "Dataset" in old and (old["Dataset"] == label).any():
-                parts.append(old[old["Dataset"] == label])
-                included.setdefault(label, "kept from the combined tables before (no own final table)")
-        frame = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
-        texts[name] = frame.to_csv(index=False)
+        frames = [pd.read_csv(dataset_table_path(dataset_key, table), dtype={"Subject": str})
+                  for dataset_key in finished]
+        if frames:
+            pd.concat(frames, ignore_index=True).to_csv(os.path.join(combined_metric_dir, name), index=False)
 
-    def same_text(name):  # line ends aside (CSV files written on Windows end lines with \r\n)
-        path = os.path.join(combined_metric_dir, name)
-        if not os.path.isfile(path):
-            return False
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read().replace("\r\n", "\n") == texts[name].replace("\r\n", "\n")
-
-    changed = [name for name in texts if not same_text(name)]
-    if changed:
-        before = [name for name in COMBINED_TABLES.values() if os.path.isfile(os.path.join(combined_metric_dir, name))]
-        if before:
-            backup = os.path.join(combined_metric_dir, f"Before_v2_{time.strftime('%Y%m%d_%H%M%S')}")
-            os.makedirs(backup, exist_ok=True)
-            for name in before:
-                shutil.copy2(os.path.join(combined_metric_dir, name), os.path.join(backup, name))
-            print(f"Combined tables before this run copied to: {backup}")
-        for name, text in texts.items():
-            with open(os.path.join(combined_metric_dir, name), "w", encoding="utf-8", newline="") as handle:
-                handle.write(text)
-
-    summary_path = os.path.join(combined_metric_dir, COMBINED_TABLES["Summary"])
-    if os.path.isfile(summary_path):
+    if finished:
         print("\n=== Combined Summary ===")
-        print(pd.read_csv(summary_path))
-    for label, how in included.items():
-        print(f"  {label}: {how}")
-    print(f"Combined metrics saved to: {combined_metric_dir}")
+        print(pd.read_csv(os.path.join(combined_metric_dir, COMBINED_TABLES["Summary"])))
+    labels = ", ".join(DATASET_CONFIGS[dataset_key]["label"] for dataset_key in finished) or "no dataset finished yet"
+    print(f"Combined metrics ({labels}) saved to: {combined_metric_dir}")
 
 
 def ce_main(rerun=False):
@@ -1774,11 +1743,11 @@ def ce_main(rerun=False):
     for dataset_key in ACTIVE_DATASETS:
         label = DATASET_CONFIGS[dataset_key]["label"]
         if dataset_finished(dataset_key) and not rerun:
-            print(f"\n[{label}] finished before ({dataset_table_path(dataset_key, 'PerSubject')}); "
+            print(f"\n[{label}] finished before in v2 ({dataset_table_path(dataset_key, 'PerSubject')}); "
                   f"not trained again (--rerun trains it again).")
             skipped.append(label)
             continue
-        set_seed()  # seed 42 at the start of every dataset, as before STEAM2 in the first run
+        set_seed()  # seed 42 at the start of every dataset, as v1 before its dataset
         run_dataset_ablation(dataset_key)
         trained.append(label)
 
@@ -1792,7 +1761,7 @@ def ce_main(rerun=False):
 # ===========================================================
 OUTPUT_ROOT = r"D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All"
 RESULTS_FOLDER_NAME = "261106_DeepCorrencoder_PaperStyle_All"
-CE_FOLDER = "Deep_Correncoder"
+V2_FOLDER = "v2"
 
 
 def default_output_root():
@@ -1811,12 +1780,14 @@ def default_output_root():
 
 
 def parse_run_args():
-    parser = argparse.ArgumentParser(description="261106 deep corr-encoder v2: BIDMC and CapnoBase")
-    parser.add_argument("--datasets", nargs="+", choices=list(DATASET_CONFIGS), default=list(ACTIVE_DATASETS))
+    parser = argparse.ArgumentParser(description="261106 deep corr-encoder v2: CapnoBase, BIDMC and STEAM2, results in "
+                                                 "the v2 folder, one sub-folder per dataset")
+    parser.add_argument("--datasets", nargs="+", choices=list(DATASET_CONFIGS), default=list(ACTIVE_DATASETS),
+                        help="datasets, in this order (default: capnobase bidmc steam2)")
     parser.add_argument("--output-root", type=str, default=None,
                         help=f"results folder (default: this file's folder when named {RESULTS_FOLDER_NAME}, "
-                             f"else {OUTPUT_ROOT})")
-    parser.add_argument("--rerun", action="store_true", help="train a finished dataset again")
+                             f"else {OUTPUT_ROOT}); the results go to its v2 folder")
+    parser.add_argument("--rerun", action="store_true", help="train a dataset finished in the v2 folder again")
     return parser.parse_args()
 
 
@@ -1824,12 +1795,13 @@ def run_all():
     global SAVE_ROOT, ACTIVE_DATASETS
     args = parse_run_args()
     output_root = os.path.abspath(args.output_root or default_output_root())
-    SAVE_ROOT = os.path.join(output_root, CE_FOLDER)
+    SAVE_ROOT = os.path.join(output_root, V2_FOLDER)
     ACTIVE_DATASETS = list(dict.fromkeys(args.datasets))
+    os.makedirs(SAVE_ROOT, exist_ok=True)
     print(f"Results folder: {output_root}")
-    print(f"Deep corr-encoder results: {SAVE_ROOT}")
+    print(f"Deep corr-encoder v2 results: {SAVE_ROOT}\\<Dataset>")
     for dataset_key in COMBINED_ORDER:
-        state = "finished" if dataset_finished(dataset_key) else "not finished"
+        state = "finished in v2" if dataset_finished(dataset_key) else "not finished in v2"
         todo = " (this run)" if dataset_key in ACTIVE_DATASETS else ""
         print(f"  {DATASET_CONFIGS[dataset_key]['label']}: {state}{todo}")
     print(f"Device: {device}")
