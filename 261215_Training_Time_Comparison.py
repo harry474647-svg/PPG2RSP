@@ -1,34 +1,34 @@
 # -*- coding: utf-8 -*-
-r"""261215_Training_Time_Comparison: training time of the proposed model (RRWaveNet), the Deep Corr-Encoder of
-261106 v1 and RespDiff, from the runs as they recorded it - nothing is trained or run - compared per dataset.
+r"""261215_Training_Time_Comparison: training time of the proposed model (RRWaveNet, single model), the Deep
+Corr-Encoder of 261106 v1 and RespDiff, from the runs as they recorded it - nothing is trained or run - compared per
+dataset, every model as one model trained per fold (single-model basis).
 
 Why a script of its own: the Deep Corr-Encoder of v1 (261106_DeepCorrencoder_PaperStyle_All, the 0.1202 M
 CorrEncoderNet) was trained on STEAM2 only, and RespDiff has no finished STEAM2 fold yet. A comparison on the folds all
 three models have (261209_Model_Time_Comparison) therefore has no v1 fold at all. Here every dataset is compared on
 the folds the models that have it share:
-  STEAM2      Proposed (ensemble / single model) vs Deep Corr-Encoder (v1)           (RespDiff: none yet)
-  BIDMC       Proposed (ensemble / single model) vs RespDiff                         (no v1 Deep Corr-Encoder)
-  CapnoBase   Proposed (ensemble / single model) vs RespDiff                         (no v1 Deep Corr-Encoder)
+  STEAM2      Proposed (single model) vs Deep Corr-Encoder (v1)           (RespDiff: none yet)
+  BIDMC       Proposed (single model) vs RespDiff                         (no v1 Deep Corr-Encoder)
+  CapnoBase   Proposed (single model) vs RespDiff                         (no v1 Deep Corr-Encoder)
 and RespDiff joins STEAM2 by itself once it has finished STEAM2 folds (run this again).
 
 Measures
   Training time per fold (s)   the training of one LOSOCV fold as the run recorded it (below)
-  Training time per epoch (s)  training time of the fold / epochs trained (Proposed (ensemble): over all its models);
-                               not for the Deep Corr-Encoder: v1 does not record the epochs it trained
+  Training time per epoch (s)  training time of the fold / epochs trained; not for the Deep Corr-Encoder: v1 does not
+                               record the epochs it trained
   Statistics, per dataset: Friedman test for model comparisons (folds as blocks) when three models have the dataset;
   post-hoc (or, with two models, the only) Wilcoxon signed-rank tests (two-sided) between every two models with
-  Bonferroni correction (p x number of pairs); significance p < 0.05 (*) and p < 0.01 (**). Comparison sets
-  "Proposed = ensemble" (Proposed (ensemble), Deep Corr-Encoder, RespDiff) and "Proposed = single model" (Proposed
-  (single model), Deep Corr-Encoder, RespDiff), each with the models the dataset has.
+  Bonferroni correction (p x number of pairs); significance p < 0.05 (*) and p < 0.01 (**). Models: Proposed (single
+  model), Deep Corr-Encoder (v1), RespDiff - those the dataset has.
 
 Models and what is read (D:\PPG2RSP_RRWaveNet_Inspired)
   Proposed (RRWaveNet)  the final results: CapnoBase 261007_RRWaveNet_NoEvent_v1 (261007_RRWaveNet_Ensemble_NoEvent,
                         full, members m0-m2); BIDMC and STEAM2 261013_RRWavNet_STEAM_BIDMC_v1
                         (261013_RRWaveNet_Adult_SubjectVal_WD: m0 with every weight decay candidate 0.01 / 0.1 / 1, the
-                        one chosen in WD_Selection, m1 and m2 with it). Every member's {Dataset}\Fold_Summaries\
-                        {subject}_m{k}_summary.json: Elapsed_Sec and History_Epochs.
-                          Proposed (ensemble)      every model the fold trained (261007: 3, 261013: 5), summed
-                          Proposed (single model)  m0 (261013: of the chosen weight decay)
+                        one chosen in WD_Selection, m1 and m2 with it). Single model: m0 of the fold (261013: m0 of the
+                        chosen weight decay), its {Dataset}\Fold_Summaries\{subject}_m0_summary.json: Elapsed_Sec,
+                        History_Epochs, Train_Windows and N_Params. The ensemble (the other models of the fold) is not
+                        used.
   Deep Corr-Encoder     261106 v1 (261106_DeepCorrencoder_PaperStyle_All.py, part A): CorrEncoderNet with the 0.1-0.5
                         Hz PPG input (model 01_low, 120,209 parameters = 0.1202 M), up to 200 epochs with early stopping
                         (patience 40 after at least 40 epochs). Its results: 261106_DeepCorrencoder_PaperStyle_All\
@@ -44,8 +44,8 @@ Models and what is read (D:\PPG2RSP_RRWaveNet_Inspired)
                         Training_Key (Epochs, Train_Segments). A fold still training has no such file yet.
 
 What every recorded training time covers (Training_Time sheet, Recorded_Time_Covers)
-  Proposed            every model's Elapsed_Sec: its training loop (epochs with validation and checkpoints) and its
-                      test prediction and scoring
+  Proposed            Elapsed_Sec of m0: its training loop (epochs with validation and checkpoints) and its test
+                      prediction and scoring
   Deep Corr-Encoder   Elapsed_Sec_From_Subject_Start: the validation split, the window arrays, the training loop, the
                       learning curve, the test prediction and the 30 s scoring
   RespDiff            Training_Seconds: the sum of its 400 epoch times (not the checkpoint saving, not the test sampling)
@@ -56,15 +56,15 @@ results (CapnoBase 0115, BIDMC 27, STEAM2 12_YJJ, 22_LMS, 26_CKK; --all-subjects
 Outputs (D:\PPG2RSP_RRWaveNet_Inspired\261215_Training_Time_Comparison)
   261215_Training_Time_Comparison.xlsx
     Training_Time  per dataset (and every model over its datasets) and model: folds, training time per fold (mean +-
-                   SD, median [Q1, Q3], s and min), per model trained, the whole LOSOCV (h), per epoch, epochs, train
-                   windows, the ratio to Proposed (single model) on the same folds, what the time covers
+                   SD, median [Q1, Q3], s and min), the whole LOSOCV (h), per epoch, epochs, train windows, the ratio
+                   to Proposed (single model) on the same folds, what the time covers
     Coverage       per dataset: folds of every model, models compared, folds compared
     Descriptive    per dataset, model and measure: folds, mean, SD, median, Q1, Q3
-    Friedman       per comparison set, dataset and measure (three models): chi-square, p, significance
+    Friedman       per dataset and measure (three models): chi-square, p, significance
     Posthoc        every two models: Wilcoxon W, p, Bonferroni-corrected p, significance, medians, folds where each is
                    lower
     Folds          every compared fold and model
-    Models         parameters, models per fold, epochs (configured, trained), protocol
+    Models         parameters, epochs (configured, trained), protocol
     Skipped, Settings
   Training_Time.csv, Coverage.csv, Descriptive.csv, Friedman.csv, Posthoc.csv, Folds.csv, Models.csv, Skipped.csv
 
@@ -104,17 +104,13 @@ ALL = "All datasets"
 ISSUE_SUBJECTS = {"STEAM2": ("22_LMS", "26_CKK", "12_YJJ"), "BIDMC": ("27",), "CapnoBase": ("0115",)}
 KEYS = {"CapnoBase": "capnobase", "BIDMC": "bidmc", "STEAM2": "steam2"}
 
-ENSEMBLE, SINGLE = "Proposed (ensemble)", "Proposed (single model)"
+SINGLE = "Proposed (single model)"
 CORRENCODER, RESPDIFF = "Deep Corr-Encoder", "RespDiff"
-LABEL_ORDER = (ENSEMBLE, SINGLE, CORRENCODER, RESPDIFF)
-COMPARISON_SETS = {"Proposed = ensemble": (ENSEMBLE, CORRENCODER, RESPDIFF),
-                   "Proposed = single model": (SINGLE, CORRENCODER, RESPDIFF)}
+LABEL_ORDER = (SINGLE, CORRENCODER, RESPDIFF)  # one model trained per fold each
 MEASURES = {"Training_Seconds_per_Fold": ("Training time per fold (s)", 1),
             "Training_Seconds_per_Epoch": ("Training time per epoch (s)", 3)}
 PROTOCOL = {
-    ENSEMBLE: "CapnoBase 261007: m0-m2 (3 models); BIDMC / STEAM2 261013: m0 with weight decay 0.01 / 0.1 / 1, the "
-              "best by validation loss, then m1, m2 (5 models); up to 240 epochs, early stopping",
-    SINGLE: "m0 (261013: of the chosen weight decay); up to 240 epochs, early stopping",
+    SINGLE: "m0 of the fold (261013: of the chosen weight decay); up to 240 epochs, early stopping",
     CORRENCODER: "261106 v1: CorrEncoderNet (0.1202 M), 0.1-0.5 Hz PPG input (01_low), 125 Hz, 10 s windows without "
                  "overlap; up to 200 epochs, early stopping (patience 40 after at least 40 epochs), batch 32, AdamW "
                  "2e-4, validation subjects, mixed precision (AMP)",
@@ -122,10 +118,8 @@ PROTOCOL = {
               "validation",
 }
 TRAINING_COVERS = {
-    ENSEMBLE: "Elapsed_Sec of every model the fold trained (its training loop: epochs with validation and checkpoints; "
-              "and its test prediction and scoring), summed: 261007 3 models, 261013 5 (the weight decay candidates "
-              "of m0, then m1 and m2)",
-    SINGLE: "Elapsed_Sec of m0 (of the chosen weight decay): its training loop and its test prediction and scoring",
+    SINGLE: "Elapsed_Sec of m0 (261013: of the chosen weight decay): its training loop (epochs with validation and "
+            "checkpoints) and its test prediction and scoring",
     CORRENCODER: "Elapsed_Sec_From_Subject_Start: the validation split, the window arrays, the training loop (up to 200 "
                  "epochs, early stopping), the learning curve, the test prediction and the 30 s scoring",
     RESPDIFF: "Training_Seconds: the sum of its 400 epoch times (not the checkpoint saving every 25 epochs, not the "
@@ -139,7 +133,6 @@ SCRIPTS = {"261007": "261007_RRWaveNet_Ensemble_NoEvent.py", "261013": "261013_R
 SOURCE = {"CapnoBase": "261007", "BIDMC": "261013", "STEAM2": "261013"}
 VARIANT_261007 = "full"
 WINDOW = "w10s_nonoverlap"
-MEMBERS = (0, 1, 2)
 
 # Deep Corr-Encoder: 261106 v1 (261106_DeepCorrencoder_PaperStyle_All, part A)
 CORRENCODER_ROOT = WORKSPACE / "261106_DeepCorrencoder_PaperStyle_All"
@@ -264,7 +257,8 @@ def proposed_module(args, dataset: str):
 
 
 def proposed_training(args, dataset: str, skipped: List[dict]) -> Dict[str, dict]:
-    """Every fold of the final results with all its members: the members' recorded times and epochs."""
+    """Every fold of the final results: m0 of the fold (261013: m0 of the chosen weight decay), its recorded time and
+    epochs."""
     source = SOURCE[dataset]
     root = Path(args.root_261007 if source == "261007" else args.root_261013)
     mod, spec, script = proposed_module(args, dataset)
@@ -277,41 +271,23 @@ def proposed_training(args, dataset: str, skipped: List[dict]) -> Dict[str, dict
         subjects = sorted(p.name[: -len("_selection.json")] for p in selections.glob("*_selection.json"))
     folds = {}
     for tag in subjects:
-        if source == "261007":
-            chosen, candidates = VARIANT_261007, [VARIANT_261007]
-        else:
-            selection = read_json(mod.selection_path(root, spec, key, tag)) or {}
-            chosen = selection.get("Selected_Variant")
-            candidates = [row.get("Variant") for row in selection.get("Candidates", [])]
-            if not chosen or not candidates:
-                skipped.append({"Dataset": dataset, "Model": "Proposed", "Subject": tag,
-                                "Reason": "no weight decay selection"})
-                continue
-        members = [(variant, 0) for variant in candidates if variant != chosen] + [(chosen, m) for m in MEMBERS]
-        rows, missing = [], []
-        for variant, member in members:
-            path = mod.member_paths(mod.condition_root(root, variant, spec, key), tag, member)[0]
-            summary = read_json(path)
-            if not summary or not finite(summary.get("Elapsed_Sec")):
-                missing.append(f"{variant} m{member}")
-                continue
-            rows.append({"Variant": variant, "Member": member, "Seconds": float(summary["Elapsed_Sec"]),
-                         "Epochs": int(summary.get("History_Epochs", 0)), "Max_Epochs": summary.get("Max_Epochs"),
-                         "Train_Windows": summary.get("Train_Windows"), "Parameters": summary.get("N_Params")})
-        if missing:
-            skipped.append({"Dataset": dataset, "Model": "Proposed", "Subject": tag,
-                            "Reason": f"member summary without Elapsed_Sec: {', '.join(missing)}"})
+        chosen = VARIANT_261007 if source == "261007" else \
+            (read_json(mod.selection_path(root, spec, key, tag)) or {}).get("Selected_Variant")
+        if not chosen:
+            skipped.append({"Dataset": dataset, "Model": SINGLE, "Subject": tag, "Reason": "no weight decay selection"})
             continue
-        single = next(r for r in rows if r["Variant"] == chosen and r["Member"] == 0)
+        path = mod.member_paths(mod.condition_root(root, chosen, spec, key), tag, 0)[0]
+        summary = read_json(path)
+        if not summary or not finite(summary.get("Elapsed_Sec")):
+            skipped.append({"Dataset": dataset, "Model": SINGLE, "Subject": tag,
+                            "Reason": f"no Elapsed_Sec in the m0 summary ({path.name})"})
+            continue
         folds[subject_key(tag)] = {
-            "Subject": tag, "Chosen_Variant": chosen,
-            "Training_Seconds_Ensemble": float(sum(r["Seconds"] for r in rows)),
-            "Training_Seconds_Single": float(single["Seconds"]),
-            "Epochs_Ensemble": int(sum(r["Epochs"] for r in rows)), "Epochs_Single": int(single["Epochs"]),
-            "Models_Trained_Ensemble": len(rows), "Epochs_Configured": single["Max_Epochs"],
-            "Train_Windows": single["Train_Windows"], "Parameters": single["Parameters"],
+            "Subject": tag, "Chosen_Variant": chosen, "Training_Seconds": float(summary["Elapsed_Sec"]),
+            "Epochs": int(summary.get("History_Epochs", 0)), "Epochs_Configured": summary.get("Max_Epochs"),
+            "Train_Windows": summary.get("Train_Windows"), "Parameters": summary.get("N_Params"),
             "Source": f"{root} ({script.name})"}
-    print(f"Proposed {dataset}: {len(folds)} folds with every member's recorded time ({root})", flush=True)
+    print(f"Proposed {dataset}: {len(folds)} folds with the recorded time of m0 ({root})", flush=True)
     return folds
 
 
@@ -447,32 +423,22 @@ def respdiff_parameters(args) -> Tuple[float, str]:
 # Tables and statistics
 # ===========================================================================
 
-def fold_rows(dataset: str, key: str, proposed: dict, correncoder: Optional[dict], respdiff: Optional[dict],
-              respdiff_parameters_count: float) -> List[dict]:
+def fold_rows(dataset: str, key: str, models: Dict[str, dict]) -> List[dict]:
+    """One row per model of the fold (every model: one model trained per fold)."""
     rows = []
-    for label, suffix in ((ENSEMBLE, "Ensemble"), (SINGLE, "Single")):
-        models = proposed["Models_Trained_Ensemble"] if suffix == "Ensemble" else 1
-        rows.append({"Model": label, "Subject": proposed["Subject"],
-                     "Training_Seconds_per_Fold": proposed[f"Training_Seconds_{suffix}"],
-                     "Epochs_Trained": proposed[f"Epochs_{suffix}"], "Models_Trained": models,
-                     "Epochs_Configured": proposed["Epochs_Configured"], "Train_Windows": proposed["Train_Windows"],
-                     "Parameters": (float(proposed["Parameters"]) * (len(MEMBERS) if suffix == "Ensemble" else 1)
-                                    if finite(proposed["Parameters"]) else float("nan")),
-                     "Source": proposed["Source"]})
-    for label, fold, params in ((CORRENCODER, correncoder, None), (RESPDIFF, respdiff, respdiff_parameters_count)):
+    for label in LABEL_ORDER:
+        fold = models.get(label)
         if fold is None:
             continue
-        rows.append({"Model": label, "Subject": fold["Subject"], "Training_Seconds_per_Fold": fold["Training_Seconds"],
-                     "Epochs_Trained": fold["Epochs"], "Models_Trained": 1,
-                     "Epochs_Configured": fold["Epochs_Configured"], "Train_Windows": fold["Train_Windows"],
-                     "Parameters": fold.get("Parameters", float("nan")) if params is None else params,
+        epochs = fold["Epochs"]
+        rows.append({"Dataset": dataset, "Fold": key, "Subject": fold["Subject"], "Model": label,
+                     "Issue_Subject": is_issue(dataset, fold["Subject"]),
+                     "Training_Seconds_per_Fold": fold["Training_Seconds"],
+                     "Training_Seconds_per_Epoch": (fold["Training_Seconds"] / int(epochs)
+                                                    if finite(epochs) and int(epochs) > 0 else float("nan")),
+                     "Epochs_Trained": epochs, "Epochs_Configured": fold["Epochs_Configured"],
+                     "Train_Windows": fold["Train_Windows"], "Parameters": fold.get("Parameters", float("nan")),
                      "Source": fold["Source"]})
-    for row in rows:
-        row.update({"Dataset": dataset, "Fold": key, "Issue_Subject": is_issue(dataset, row["Subject"])})
-        epochs = row["Epochs_Trained"]
-        row["Training_Seconds_per_Epoch"] = (row["Training_Seconds_per_Fold"] / int(epochs)
-                                             if finite(epochs) and int(epochs) > 0 else float("nan"))
-        row["Training_Seconds_per_Model"] = row["Training_Seconds_per_Fold"] / max(1, int(row["Models_Trained"]))
     return rows
 
 
@@ -518,7 +484,6 @@ def training_table(folds: pd.DataFrame) -> pd.DataFrame:
             if part.empty:
                 continue
             seconds = pd.to_numeric(part["Training_Seconds_per_Fold"], errors="coerce")
-            models = pd.to_numeric(part["Models_Trained"], errors="coerce")
             epochs = pd.to_numeric(part["Epochs_Trained"], errors="coerce")
             ratio = 1.0 if label == SINGLE else float("nan")
             if label != SINGLE and SINGLE in seconds_table.columns and label in seconds_table.columns:
@@ -529,16 +494,13 @@ def training_table(folds: pd.DataFrame) -> pd.DataFrame:
             rows.append({
                 "Dataset": group, "Model": label, "Folds": int(len(part)),
                 "Datasets": " / ".join(d for d in DATASETS if d in set(part["Dataset"])),
-                "Models_Trained_per_Fold": " / ".join(str(int(v)) for v in sorted(models.dropna().unique())),
                 "Training_s_per_Fold_Mean_SD": fold.get("Mean_SD", ""),
                 "Training_s_per_Fold_Median_IQR": fold.get("Median_IQR", ""),
                 "Training_min_per_Fold_Mean_SD": describe(seconds / 60.0, 2).get("Mean_SD", ""),
-                "Training_s_per_Model_Mean_SD": describe(seconds / models, 1).get("Mean_SD", ""),
                 "Training_h_All_Folds": float(seconds.sum() / 3600.0),
                 "Training_s_per_Epoch_Mean_SD": describe(part["Training_Seconds_per_Epoch"], 3).get("Mean_SD",
                                                                                                   "not recorded"),
                 "Epochs_Trained_per_Fold_Mean_SD": describe(epochs, 1).get("Mean_SD", "not recorded"),
-                "Epochs_per_Model_Mean_SD": describe(epochs / models, 1).get("Mean_SD", "not recorded"),
                 "Train_Windows_per_Fold_Mean_SD": describe(part["Train_Windows"], 0).get("Mean_SD", ""),
                 "Ratio_to_Proposed_Single": ratio,
                 "Mean_s": fold.get("Mean", float("nan")), "SD_s": fold.get("SD", float("nan")),
@@ -568,8 +530,7 @@ def models_table(folds: pd.DataFrame) -> pd.DataFrame:
             continue
         parameters = pd.to_numeric(part["Parameters"], errors="coerce").dropna()
         rows.append({"Model": label, "Parameters": int(parameters.iloc[0]) if len(parameters) else "",
-                     "Models_Trained_per_Fold": " / ".join(str(int(v)) for v in sorted(part["Models_Trained"].unique())),
-                     "Epochs_Configured_per_Model": " / ".join(
+                     "Epochs_Configured": " / ".join(
                          str(int(v)) for v in sorted(pd.to_numeric(part["Epochs_Configured"], errors="coerce")
                                                      .dropna().unique())),
                      "Epochs_Trained_per_Fold": describe(part["Epochs_Trained"], 1).get("Mean_SD", "not recorded"),
@@ -584,7 +545,7 @@ def statistics(folds: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Per dataset: Friedman test (folds as blocks) with three models, and Wilcoxon signed-rank tests between every
     two models with Bonferroni correction; only the models the dataset has, on the folds they share."""
     friedman_rows, posthoc_rows = [], []
-    for set_name, models in COMPARISON_SETS.items():
+    for models in (LABEL_ORDER,):
         for group, frame in groups(folds, pooled=False):
             part = frame[frame["Model"].isin(models)]
             if part.empty:
@@ -605,7 +566,7 @@ def statistics(folds: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
                         chi2, p = (float(x) for x in friedmanchisquare(*[table[m].to_numpy(float) for m in present]))
                     except ValueError:
                         pass
-                friedman_rows.append({"Comparison_Set": set_name, "Dataset": group, "Measure": title,
+                friedman_rows.append({"Dataset": group, "Measure": title,
                                       "Models": " vs ".join(present), "N_Folds": n, "Chi_Square": chi2, "P": p,
                                       "Significance": significance(p), "Models_Left_Out": left_out,
                                       "Note": "" if len(present) >= 3 else "two models: no Friedman test, the Wilcoxon "
@@ -621,7 +582,7 @@ def statistics(folds: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
                         except ValueError:
                             pass
                     adjusted = min(1.0, pw * len(pairs)) if np.isfinite(pw) else float("nan")
-                    posthoc_rows.append({"Comparison_Set": set_name, "Dataset": group, "Measure": title,
+                    posthoc_rows.append({"Dataset": group, "Measure": title,
                                          "Model_A": a, "Model_B": b, "N_Folds": n, "Wilcoxon_W": w, "P": pw,
                                          "Pairs": len(pairs), "P_Bonferroni": adjusted, "Models_Left_Out": left_out,
                                          "Significance": significance(adjusted),
@@ -708,7 +669,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         common = sorted((k for k in keys if wanted(chosen, dataset, proposed[k]["Subject"])
                          and (args.all_subjects or not is_issue(dataset, proposed[k]["Subject"]))),
                         key=lambda k: (0, int(k), "") if k.isdigit() else (1, 0, k)) if proposed and others else []
-        compared = [ENSEMBLE, SINGLE] + list(others) if common else []
+        compared = [SINGLE] + list(others) if common else []
         coverage.append({"Dataset": dataset, "Proposed_Folds": len(proposed),
                          "Deep_CorrEncoder_v1_Folds": len(correncoder), "Deep_CorrEncoder_v1_Table": correncoder_note,
                          "RespDiff_Finished_Folds": len(respdiff), "Models_Compared": ", ".join(compared),
@@ -717,8 +678,10 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         print(f"{dataset}: {len(common)} folds compared ({', '.join(compared) or 'no model besides Proposed'})",
               flush=True)
         for key in common:
-            rows += fold_rows(dataset, key, proposed[key], correncoder.get(key) if correncoder else None,
-                              respdiff.get(key) if respdiff else None, respdiff_count)
+            models = {SINGLE: proposed[key], **{label: folds[key] for label, folds in others.items()}}
+            if RESPDIFF in models:
+                models[RESPDIFF] = {**models[RESPDIFF], "Parameters": respdiff_count}
+            rows += fold_rows(dataset, key, models)
     coverage_frame = pd.DataFrame(coverage)
     skipped_frame = pd.DataFrame(skipped, columns=["Dataset", "Model", "Subject", "Reason"])
     folds = pd.DataFrame(rows)
@@ -741,14 +704,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                               f"{', '.join(args.correncoder_datasets)} in {Path(args.correncoder_root) / CORRENCODER_FOLDER}"
                               f"; script {ce_text or 'not needed'}"),
         ("Training time per fold", "; ".join(f"{k}: {v}" for k, v in TRAINING_COVERS.items())),
-        ("Training time per epoch", "training time of the fold / epochs trained (ensemble: all its models' epochs); "
-                                    "Deep Corr-Encoder: none when its table has no Epochs_Trained (v1), left out of "
-                                    "the tests of this measure"),
+        ("Basis", "single model: one model trained per fold for every model (Proposed: m0 of the fold; the ensemble "
+                  "is not used)"),
+        ("Training time per epoch", "training time of the fold / epochs trained; Deep Corr-Encoder: none (v1 does not "
+                                    "record the epochs trained), left out of the tests of this measure"),
         ("Statistics", "per dataset: Friedman test for model comparisons (folds as blocks) with three models; "
                        "two-sided Wilcoxon signed-rank tests between every two models, Bonferroni correction (p x "
                        "number of pairs, at most 1); p < 0.05 (*), p < 0.01 (**), ns otherwise"),
-        ("Comparison sets", "; ".join(f"{k}: {', '.join(v)}" for k, v in COMPARISON_SETS.items())
-                            + " - each with the models the dataset has"),
+        ("Models compared", f"{', '.join(LABEL_ORDER)} - those the dataset has"),
         ("Sources", f"Proposed {args.root_261007} (CapnoBase), {args.root_261013} (BIDMC, STEAM2); RespDiff "
                     f"{args.respdiff_run_root} ({args.respdiff_variant})"),
         ("RespDiff parameters", respdiff_script),
@@ -756,8 +719,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         ("MAE issue subjects", "; ".join(f"{d} {', '.join(ISSUE_SUBJECTS[d])}" for d in DATASETS)),
     ], columns=["Item", "Value"])
     order = ["Dataset", "Subject", "Fold", "Model", "Training_Seconds_per_Fold", "Training_Seconds_per_Epoch",
-             "Training_Seconds_per_Model", "Epochs_Trained", "Models_Trained", "Epochs_Configured", "Train_Windows",
-             "Parameters", "Issue_Subject", "Source"]
+             "Epochs_Trained", "Epochs_Configured", "Train_Windows", "Parameters", "Issue_Subject", "Source"]
     folds_out = folds[order].sort_values(["Dataset", "Fold", "Model"]).reset_index(drop=True)
     sheets = {"Training_Time": training, "Coverage": coverage_frame, "Descriptive": descriptive,
               "Friedman": friedman, "Posthoc": posthoc, "Folds": folds_out, "Models": models,
@@ -784,10 +746,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     for row in friedman.itertuples(index=False):
         test = (f"chi2 {row.Chi_Square:.2f}, p {row.P:.3g} {row.Significance}" if finite(row.Chi_Square) else
                 row.Note or "no Friedman test")
-        print(f"  [{row.Comparison_Set}] {row.Dataset:<10} {row.Measure:<28} n {row.N_Folds:3d}: {test}"
+        print(f"  {row.Dataset:<10} {row.Measure:<28} n {row.N_Folds:3d}: {test}"
               + (f" ({row.Models_Left_Out} left out)" if row.Models_Left_Out else ""))
-        part = posthoc[(posthoc.Comparison_Set == row.Comparison_Set) & (posthoc.Dataset == row.Dataset)
-                       & (posthoc.Measure == row.Measure)]
+        part = posthoc[(posthoc.Dataset == row.Dataset) & (posthoc.Measure == row.Measure)]
         for r in part.itertuples(index=False):
             print(f"      {r.Model_A} vs {r.Model_B}: p {r.P:.3g}, Bonferroni {r.P_Bonferroni:.3g} {r.Significance}")
     print(f"\n{len(skipped_frame)} skipped (see Skipped); tables: {path or 'the CSV files'} (CSV files in {out_root})")
