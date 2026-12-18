@@ -3,34 +3,52 @@ r"""
 261106_DeepCorrencoder_PaperStyle_Final: the code of the deep corr-encoder
 results in
   D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All\Deep_Correncoder\STEAM2
-(run of 2026-11-06), as one file.
+(run of 2026-11-06), as one file, with resume: subjects whose results are
+already saved are skipped and only the others are trained.
 
 Those results were made by part A of 261106_DeepCorrencoder_PaperStyle_All.py,
 started by its runner (results folder <OUTPUT_ROOT>\Deep_Correncoder, dataset
-STEAM2, seed 42 set right before part A). This file is that part A unchanged
-(every setting and function, line for line) and the part A lines of that
-runner. Part B of that file (paper-style RRWaveNet RR, another experiment
-with its own results folder) and the imports only part B used are not in
-this file.
+STEAM2, seed 42 set right before part A). This file is that part A (every
+setting and function as there) and the part A lines of that runner. Part B
+of that file (paper-style RRWaveNet RR, another experiment with its own
+results folder) and the imports only part B used are not in this file.
   CorrEncoderNet, 0.1-0.5 Hz PPG input only (model 01_low, 120,209
   parameters); STEAM2; 125 Hz, 10 s windows; LOSO with validation subjects;
   up to 200 epochs, early stopping (patience 40 after at least 40 epochs);
   batch 32; mixed precision on the GPU; 30 s evaluation.
 
-Outputs (as that run)
-  <OUTPUT_ROOT>\Deep_Correncoder\STEAM2\   Models, Learning_Curves,
-      Waveform_Comparison_30sec, Metrics, Processed_Subject_Cache
-  <OUTPUT_ROOT>\Deep_Correncoder\Combined_Metrics\
+Resume (added; section "Resume" below)
+  A subject whose rows are in the running table of its dataset
+  (Metrics\LOSO_CorrEncoder_Ablation_Running.csv, written after every
+  subject) is not trained again: its rows, model, curves and plots are kept,
+  only the other subjects are trained, and the final tables (PerSubject,
+  PerSegment, Summary, Combined_Metrics) are written from all rows. An
+  interrupted run therefore goes on where it stopped (the subject that was
+  being trained is trained again).
+  Stored rows are used only when they were made with the settings of this
+  file: Metrics\Run_Settings.json (written by this file) must match. Stored
+  results without that record are used only for STEAM2 (the run of
+  2026-11-06 with this code, made before the record existed); a dataset with
+  stored results of other settings or without a record (e.g. the BIDMC
+  results of the v2 file, patience 20) is not run and not changed.
+  --rerun trains every subject again (the stored results are overwritten).
+  The other subjects run on the random state the run reaches, as in the
+  original code (one seed at the start), so a resumed subject is not
+  bit-identical to the same subject of an uninterrupted run.
+
+Outputs (as that run, in the same place)
+  <OUTPUT_ROOT>\Deep_Correncoder\<Dataset>\   Models, Learning_Curves,
+      Waveform_Comparison_30sec, Metrics (+ Run_Settings.json),
+      Processed_Subject_Cache
+  <OUTPUT_ROOT>\Deep_Correncoder\Combined_Metrics\   the datasets of the run
   OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All
-  Run with the default results folder, it trains STEAM2 again and overwrites
-  the results there (the preprocessing cache is reused); --output-root
-  <folder> writes them elsewhere.
 
 Run:
-  python 261106_DeepCorrencoder_PaperStyle_Final.py
+  python 261106_DeepCorrencoder_PaperStyle_Final.py   (Spyder: runfile, no options needed)
 Options:
   --output-root <folder>
   --ce-datasets steam2 bidmc capnobase   datasets (default steam2)
+  --rerun                                train every subject again
 """
 
 from __future__ import annotations
@@ -50,6 +68,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import argparse
+import json
 import traceback
 from collections import Counter
 from contextlib import nullcontext
@@ -1565,6 +1584,88 @@ def make_summary(metrics_df):
     )
 
 
+# ===========================================================
+# Resume (added): stored subjects are skipped
+# ===========================================================
+RESUME = True  # False (--rerun): every subject is trained again
+RUN_SETTINGS_FILE = "Run_Settings.json"  # in Metrics: the settings the stored rows were made with
+# Datasets whose stored results (made before Run_Settings.json existed) are those of this code and settings:
+# STEAM2, the run of 2026-11-06.
+LEGACY_DATASETS = ("steam2",)
+RUNNING_TABLE = "LOSO_CorrEncoder_Ablation_Running.csv"
+SEGMENT_RUNNING_TABLE = "LOSO_CorrEncoder_Ablation_Segment_Running.csv"
+
+
+def run_settings_record(dataset_key):
+    """The settings that make the results of a dataset (stored rows are used only with the same)."""
+    dataset_cfg = DATASET_CONFIGS[dataset_key]
+    return json.loads(json.dumps({
+        "Dataset": dataset_cfg["label"], "Target_FS": dataset_cfg["target_fs"], "FS_Metric": FS_METRIC,
+        "Win_Sec": WIN_SEC, "Stride_Sec": STRIDE_SEC, "Segment_Windows": SEGMENT_WINDOWS,
+        "Epochs": EPOCHS, "Batch_Size": BATCH_SIZE, "Patience": PATIENCE, "Min_Epochs": MIN_EPOCHS,
+        "Min_Delta": MIN_DELTA, "LR": LR, "Min_LR": MIN_LR, "Weight_Decay": WEIGHT_DECAY,
+        "Input_Noise_Std": INPUT_NOISE_STD, "Input_Clip_Value": INPUT_CLIP_VALUE, "Max_Grad_Norm": MAX_GRAD_NORM,
+        "Filters": list(FILTERS), "K_Sizes": list(K_SIZES), "Stem_Dropout": STEM_DROPOUT,
+        "Block_Dropout": BLOCK_DROPOUT, "Fusion_Dropout": FUSION_DROPOUT, "Val_Ratio": VAL_RATIO,
+        "Min_Val_Subjects": MIN_VAL_SUBJECTS, "Balance_Train_Subjects": BALANCE_TRAIN_SUBJECTS,
+        "Scheduler_Patience": SCHEDULER_PATIENCE, "Val_EMA_Alpha": VAL_EMA_ALPHA,
+        "Early_Stop_Min_Delta": EARLY_STOP_MIN_DELTA, "Early_Stop_Plateau_Tol": EARLY_STOP_PLATEAU_TOL,
+        "Loss_Weights": [LOSS_POINT_WEIGHT, LOSS_CORR_WEIGHT, LOSS_DERIV_WEIGHT], "Use_AMP": USE_AMP,
+        "Quality_Min_Corr": QUALITY_MIN_CORR, "Models": [config["name"] for config in MODEL_CONFIGS],
+    }))
+
+
+def read_run_settings(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def write_run_settings(path, record):
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(record, handle, indent=2)
+    os.replace(temporary, path)
+
+
+def stored_subject_rows(dataset_key, dirs, all_subjects):
+    """The stored rows of the subjects already done (every model of MODEL_CONFIGS in the running table):
+    (metric rows, segment rows, subjects done). None when the stored results of the dataset are of other settings,
+    or have no record outside LEGACY_DATASETS: the dataset is not run."""
+    label = DATASET_CONFIGS[dataset_key]["label"]
+    record = run_settings_record(dataset_key)
+    record_path = os.path.join(dirs["metrics"], RUN_SETTINGS_FILE)
+    running_path = os.path.join(dirs["metrics"], RUNNING_TABLE)
+    segment_path = os.path.join(dirs["metrics"], SEGMENT_RUNNING_TABLE)
+    if not RESUME or not os.path.exists(running_path):
+        write_run_settings(record_path, record)
+        return [], [], set()
+    stored_record = read_run_settings(record_path)
+    if stored_record is None and dataset_key not in LEGACY_DATASETS:
+        print(f"\n{label}: the stored results in {dirs['metrics']} have no {RUN_SETTINGS_FILE} (made by another "
+              "code or other settings): not used and not changed; this dataset is not run (--rerun trains it again "
+              "and overwrites them).")
+        return None
+    if stored_record is not None and stored_record != record:
+        changed = sorted(k for k in set(record) | set(stored_record) if record.get(k) != stored_record.get(k))
+        print(f"\n{label}: the stored results in {dirs['metrics']} were made with other settings "
+              f"({', '.join(changed)}): not used and not changed; this dataset is not run (--rerun trains it "
+              "again and overwrites them).")
+        return None
+    metrics = pd.read_csv(running_path, dtype={"Subject": str}, float_precision="round_trip")
+    segments = (pd.read_csv(segment_path, dtype={"Subject": str}, float_precision="round_trip")
+                if os.path.exists(segment_path) else pd.DataFrame(columns=["Subject"]))
+    model_names = {config["name"] for config in MODEL_CONFIGS}
+    done = {subject for subject in all_subjects
+            if model_names <= set(metrics.loc[metrics["Subject"] == subject, "Model"].astype(str))}
+    metric_rows = metrics[metrics["Subject"].isin(done)].to_dict("records")
+    segment_rows = segments[segments["Subject"].isin(done)].to_dict("records")
+    write_run_settings(record_path, record)
+    return metric_rows, segment_rows, done
+
+
 def run_dataset_ablation(dataset_key):
     dataset_cfg = DATASET_CONFIGS[dataset_key]
     dirs = prepare_output_dirs(dataset_key)
@@ -1583,10 +1684,16 @@ def run_dataset_ablation(dataset_key):
     for cfg in MODEL_CONFIGS:
         print(f"  {cfg['name']}: {cfg['label']}")
 
-    all_metrics = []
-    all_segment_metrics = []
+    stored = stored_subject_rows(dataset_key, dirs, all_subjects)
+    if stored is None:
+        return None
+    all_metrics, all_segment_metrics, done_subjects = stored
+    if done_subjects:
+        print(f"Stored subjects (skipped): {len(done_subjects)}; to train: {len(all_subjects) - len(done_subjects)}")
 
     for test_subj in all_subjects:
+        if test_subj in done_subjects:
+            continue
         print(f"\n===== [{dataset_cfg['label']}] LOSO Test Subject: {test_subj} =====")
         start_time = time.time()
 
@@ -1690,7 +1797,10 @@ def ce_main():
     all_dataset_summaries = []
 
     for dataset_key in ACTIVE_DATASETS:
-        metrics_df, segment_df, summary_df = run_dataset_ablation(dataset_key)
+        result = run_dataset_ablation(dataset_key)
+        if result is None:
+            continue
+        metrics_df, segment_df, summary_df = result
         all_dataset_metrics.append(metrics_df)
         all_dataset_segments.append(segment_df)
         all_dataset_summaries.append(summary_df)
@@ -1733,12 +1843,14 @@ def parse_run_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="261106 deep corr-encoder")
     parser.add_argument("--output-root", type=str, default=OUTPUT_ROOT)
     parser.add_argument("--ce-datasets", nargs="+", choices=list(DATASET_CONFIGS), default=list(ACTIVE_DATASETS))
+    parser.add_argument("--rerun", action="store_true", help="train every subject again (stored results overwritten)")
     return parser.parse_args()
 
 
 def run_all() -> None:
-    global SAVE_ROOT, ACTIVE_DATASETS
+    global SAVE_ROOT, ACTIVE_DATASETS, RESUME
     args = parse_run_args()
+    RESUME = not args.rerun
     output_root = os.path.abspath(args.output_root)
     status = {}
 
