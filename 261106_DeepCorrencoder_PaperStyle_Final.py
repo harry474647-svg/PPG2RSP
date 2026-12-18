@@ -3,8 +3,9 @@ r"""
 261106_DeepCorrencoder_PaperStyle_Final: the code of the deep corr-encoder
 results in
   D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All\Deep_Correncoder\STEAM2
-(run of 2026-11-06), as one file, with resume: subjects whose results are
-already saved are skipped and only the others are trained.
+(run of 2026-11-06), as one file, for STEAM2, BIDMC and CapnoBase, with
+resume: subjects whose results are already saved are skipped and only the
+others are trained.
 
 Those results were made by part A of 261106_DeepCorrencoder_PaperStyle_All.py,
 started by its runner (results folder <OUTPUT_ROOT>\Deep_Correncoder, dataset
@@ -13,9 +14,16 @@ setting and function as there) and the part A lines of that runner. Part B
 of that file (paper-style RRWaveNet RR, another experiment with its own
 results folder) and the imports only part B used are not in this file.
   CorrEncoderNet, 0.1-0.5 Hz PPG input only (model 01_low, 120,209
-  parameters); STEAM2; 125 Hz, 10 s windows; LOSO with validation subjects;
-  up to 200 epochs, early stopping (patience 40 after at least 40 epochs);
-  batch 32; mixed precision on the GPU; 30 s evaluation.
+  parameters); 125 Hz, 10 s windows; LOSO with validation subjects; up to
+  200 epochs, early stopping (patience 40 after at least 40 epochs); batch
+  32; mixed precision on the GPU; 30 s evaluation.
+
+Datasets (added): STEAM2, BIDMC and CapnoBase, one after the other
+(ACTIVE_DATASETS), every one with the same code and settings; the BIDMC and
+CapnoBase readers are those of the code (260504). Every dataset starts with
+seed 42, as STEAM2 did in the run of 2026-11-06 (that run set it right
+before STEAM2), so a dataset gives the same run whether or not another
+dataset ran before it.
 
 Resume (added; section "Resume" below)
   A subject whose rows are in the running table of its dataset
@@ -28,10 +36,13 @@ Resume (added; section "Resume" below)
   Stored rows are used only when they were made with the settings of this
   file: Metrics\Run_Settings.json (written by this file) must match. Stored
   results without that record are used only for STEAM2 (the run of
-  2026-11-06 with this code, made before the record existed); a dataset with
-  stored results of other settings or without a record (e.g. the BIDMC
-  results of the v2 file, patience 20) is not run and not changed.
-  --rerun trains every subject again (the stored results are overwritten).
+  2026-11-06 with this code, made before the record existed). Stored results
+  that are not used (other settings or no record, e.g. the BIDMC results of
+  the v2 file with patience 20; or --rerun) are not overwritten: Models,
+  Learning_Curves, Waveform_Comparison_30sec and Metrics of the dataset are
+  moved to <Dataset>\Replaced_<date_time>\ and the dataset is trained from
+  its first subject (the preprocessing cache is kept and used).
+  --rerun trains every subject of every dataset again.
   The other subjects run on the random state the run reaches, as in the
   original code (one seed at the start), so a resumed subject is not
   bit-identical to the same subject of an uninterrupted run.
@@ -39,7 +50,7 @@ Resume (added; section "Resume" below)
 Outputs (as that run, in the same place)
   <OUTPUT_ROOT>\Deep_Correncoder\<Dataset>\   Models, Learning_Curves,
       Waveform_Comparison_30sec, Metrics (+ Run_Settings.json),
-      Processed_Subject_Cache
+      Processed_Subject_Cache (and Replaced_<date_time> when results were moved)
   <OUTPUT_ROOT>\Deep_Correncoder\Combined_Metrics\   the datasets of the run
   OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All
 
@@ -47,7 +58,7 @@ Run:
   python 261106_DeepCorrencoder_PaperStyle_Final.py   (Spyder: runfile, no options needed)
 Options:
   --output-root <folder>
-  --ce-datasets steam2 bidmc capnobase   datasets (default steam2)
+  --ce-datasets steam2 bidmc capnobase   datasets (default all three)
   --rerun                                train every subject again
 """
 
@@ -69,6 +80,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import argparse
 import json
+import shutil
 import traceback
 from collections import Counter
 from contextlib import nullcontext
@@ -95,7 +107,7 @@ AutoEncoder_AllCases experiment and changes the data pipeline to open datasets:
 - CapnoBase: plethysmography -> CO2-derived respiration
 - STEAM2: PPG -> respiratory belt (RSP)   [added in 261106]
 
-Only STEAM2 is run (ACTIVE_DATASETS), and only the 0.1-0.5 Hz PPG input
+STEAM2, BIDMC and CapnoBase are run (ACTIVE_DATASETS), and only the 0.1-0.5 Hz PPG input
 ("low", model 01_low; ACTIVE_FEATURE_SETS): the high-band and Hilbert inputs
 are not trained. Everything else (preprocessing, quality check, model, loss,
 training, validation subjects, 30 s evaluation, outputs) is that of
@@ -157,7 +169,7 @@ STEAM2_RSP_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\RSP\2back
 # (CorrEncoder_OpenDataset_v1, Combined_Metrics) are not overwritten.
 SAVE_ROOT = r"D:\PPG2RSP_RRWaveNet_Inspired\261106_Deep_Correncoder"
 
-ACTIVE_DATASETS = ["steam2"]
+ACTIVE_DATASETS = ["steam2", "bidmc", "capnobase"]
 
 DATASET_CONFIGS = {
     "bidmc": {
@@ -1593,6 +1605,9 @@ RUN_SETTINGS_FILE = "Run_Settings.json"  # in Metrics: the settings the stored r
 # STEAM2, the run of 2026-11-06.
 LEGACY_DATASETS = ("steam2",)
 RUNNING_TABLE = "LOSO_CorrEncoder_Ablation_Running.csv"
+# Result folders of a dataset moved to <dataset folder>\Replaced_<date_time> when their results are not used
+# (the preprocessing cache stays: the preprocessing is the same).
+RESULT_DIR_KEYS = ("models", "curves", "plots", "metrics")
 SEGMENT_RUNNING_TABLE = "LOSO_CorrEncoder_Ablation_Segment_Running.csv"
 
 
@@ -1630,30 +1645,47 @@ def write_run_settings(path, record):
     os.replace(temporary, path)
 
 
+def move_stored_results(dataset_key, dirs, reason):
+    """Results of a dataset that are not used: moved (not deleted) to <dataset folder>\\Replaced_<date_time>."""
+    target = os.path.join(dirs["root"], f"Replaced_{time.strftime('%Y%m%d_%H%M%S')}")
+    moved = []
+    for key in RESULT_DIR_KEYS:
+        path = dirs[key]
+        if os.path.isdir(path) and os.listdir(path):
+            os.makedirs(target, exist_ok=True)
+            shutil.move(path, os.path.join(target, os.path.basename(path)))
+            os.makedirs(path, exist_ok=True)
+            moved.append(os.path.basename(path))
+    if moved:
+        print(f"\n{DATASET_CONFIGS[dataset_key]['label']}: stored results not used ({reason}); "
+              f"{', '.join(moved)} moved to {target}; every subject is trained")
+
+
 def stored_subject_rows(dataset_key, dirs, all_subjects):
     """The stored rows of the subjects already done (every model of MODEL_CONFIGS in the running table):
-    (metric rows, segment rows, subjects done). None when the stored results of the dataset are of other settings,
-    or have no record outside LEGACY_DATASETS: the dataset is not run."""
-    label = DATASET_CONFIGS[dataset_key]["label"]
+    (metric rows, segment rows, subjects done). Stored results of other settings, without a record outside
+    LEGACY_DATASETS, or with --rerun are moved away (move_stored_results) and nothing is done."""
     record = run_settings_record(dataset_key)
     record_path = os.path.join(dirs["metrics"], RUN_SETTINGS_FILE)
     running_path = os.path.join(dirs["metrics"], RUNNING_TABLE)
     segment_path = os.path.join(dirs["metrics"], SEGMENT_RUNNING_TABLE)
-    if not RESUME or not os.path.exists(running_path):
+    stored_record = read_run_settings(record_path)
+    if not RESUME:
+        reason = "--rerun"
+    elif not os.path.exists(running_path):
+        reason = ""  # nothing stored
+    elif stored_record is None:
+        reason = "" if dataset_key in LEGACY_DATASETS else f"made by another code or settings: no {RUN_SETTINGS_FILE}"
+    elif stored_record != record:
+        changed = sorted(k for k in set(record) | set(stored_record) if record.get(k) != stored_record.get(k))
+        reason = f"made with other settings: {', '.join(changed)}"
+    else:
+        reason = ""
+    if reason:
+        move_stored_results(dataset_key, dirs, reason)
+    if reason or not os.path.exists(running_path):
         write_run_settings(record_path, record)
         return [], [], set()
-    stored_record = read_run_settings(record_path)
-    if stored_record is None and dataset_key not in LEGACY_DATASETS:
-        print(f"\n{label}: the stored results in {dirs['metrics']} have no {RUN_SETTINGS_FILE} (made by another "
-              "code or other settings): not used and not changed; this dataset is not run (--rerun trains it again "
-              "and overwrites them).")
-        return None
-    if stored_record is not None and stored_record != record:
-        changed = sorted(k for k in set(record) | set(stored_record) if record.get(k) != stored_record.get(k))
-        print(f"\n{label}: the stored results in {dirs['metrics']} were made with other settings "
-              f"({', '.join(changed)}): not used and not changed; this dataset is not run (--rerun trains it "
-              "again and overwrites them).")
-        return None
     metrics = pd.read_csv(running_path, dtype={"Subject": str}, float_precision="round_trip")
     segments = (pd.read_csv(segment_path, dtype={"Subject": str}, float_precision="round_trip")
                 if os.path.exists(segment_path) else pd.DataFrame(columns=["Subject"]))
@@ -1684,10 +1716,7 @@ def run_dataset_ablation(dataset_key):
     for cfg in MODEL_CONFIGS:
         print(f"  {cfg['name']}: {cfg['label']}")
 
-    stored = stored_subject_rows(dataset_key, dirs, all_subjects)
-    if stored is None:
-        return None
-    all_metrics, all_segment_metrics, done_subjects = stored
+    all_metrics, all_segment_metrics, done_subjects = stored_subject_rows(dataset_key, dirs, all_subjects)
     if done_subjects:
         print(f"Stored subjects (skipped): {len(done_subjects)}; to train: {len(all_subjects) - len(done_subjects)}")
 
@@ -1797,10 +1826,8 @@ def ce_main():
     all_dataset_summaries = []
 
     for dataset_key in ACTIVE_DATASETS:
-        result = run_dataset_ablation(dataset_key)
-        if result is None:
-            continue
-        metrics_df, segment_df, summary_df = result
+        set_seed()  # added: every dataset starts with seed 42, as STEAM2 did in the run of 2026-11-06
+        metrics_df, segment_df, summary_df = run_dataset_ablation(dataset_key)
         all_dataset_metrics.append(metrics_df)
         all_dataset_segments.append(segment_df)
         all_dataset_summaries.append(summary_df)
