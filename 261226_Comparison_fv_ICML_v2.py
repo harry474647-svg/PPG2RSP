@@ -8,7 +8,7 @@ Models and what is read (D:\PPG2RSP_RRWaveNet_Inspired)
   Proposed            RRWaveNet, 261226_RRWaveNet_revised_ICML_fv.py on every dataset (PROPOSED_SOURCES): its results
                       folder 261226_RRWaveNet_revised_ICML_fv, the one model (m0) of every LOSOCV fold, trained once
                       with the fixed weight decay (the full_wd{wd} folder of the value in its run_manifest.json /
-                      Weight_Decay_Check, or the only such folder with results), one processing for every dataset,
+                      FIXED_WEIGHT_DECAY, or the only such folder with results), one processing for every dataset,
                       the removed subjects not trained; no ensemble, no weight decay selection
                       Members\m0\Predictions\{subject}_test_outputs.npz (its 10 s test windows at 64 Hz: output and the
                       target of the run), the member summary (Elapsed_Sec) and the stored model (Members\m0\Models\
@@ -559,13 +559,12 @@ def proposed_module(args, dataset: str):
 
 def proposed_fixed_variant(root: Path, mod, spec, key: str) -> Tuple[str, str]:
     """The folder (full_wd{wd}) of the fixed weight decay of a 261226_RRWaveNet_revised_ICML_fv run: the value in its
-    run_manifest.json, else in its Weight_Decay_Check, when that folder has fold results; else the only full_wd*
+    run_manifest.json, else its FIXED_WEIGHT_DECAY, when that folder has fold results; else the only full_wd*
     folder with fold results. Returns (variant, "") or ("", the reason)."""
     found = sorted(p.name for p in root.glob("full_wd*")
                    if (mod.condition_root(root, p.name, spec, key) / "Fold_Summaries").is_dir())
     manifest = read_json(root / "run_manifest.json") or {}
-    choice = read_json(mod.weight_decay_check_paths(root)[0]) or {}
-    for value in ((manifest.get("weight_decay") or {}).get("value"), choice.get("Weight_Decay")):
+    for value in ((manifest.get("weight_decay") or {}).get("value"), getattr(mod, "FIXED_WEIGHT_DECAY", None)):
         if finite(value) and mod.variant_name(float(value)) in found:
             return mod.variant_name(float(value)), ""
     if len(found) == 1:

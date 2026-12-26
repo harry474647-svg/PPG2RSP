@@ -6,13 +6,12 @@ Revised version (ICML)
 ----------------------
 This file is 261013_RRWaveNet_Final (261013_RRWaveNet_Adult_SubjectVal_WD for CapnoBase, BIDMC and STEAM2, no
 ensemble) with only these changes:
-1. One model per fold: no ensemble and no weight decay selection. The weight decay is fixed and every LOSOCV
-   fold trains one model (m0) once. The fixed value is the candidate (1e-2, 1e-1, 1) that performed best in the
-   261013 results (WD_CHECK_ROOT, where m0 was trained with every candidate in every fold): per candidate the
-   subject FFT MAE, waveform PCC and validation loss of the folds that have all three candidates (removed
-   subjects left out, every dataset found pooled); the lowest mean subject FFT MAE wins (tie: the higher PCC,
-   then the smaller value). The check is saved in Weight_Decay_Check\ and later runs use the saved value;
-   --weight-decay (or FIXED_WEIGHT_DECAY) sets the value by hand instead.
+1. One model per fold: no ensemble and no weight decay selection. The weight decay is fixed at 0.1
+   (FIXED_WEIGHT_DECAY) and every LOSOCV fold trains one model (m0) once. 0.1 is the candidate (1e-2, 1e-1, 1)
+   with the lowest mean subject FFT MAE of m0 in the 261013 results (every BIDMC and STEAM2 fold and one CapnoBase
+   fold with all three candidates, removed subjects left out; checked on 2026-12-26, WEIGHT_DECAY_CHECK): 0.988
+   vs 1.007 (1e-2) and 1.012 (1) breaths/min, PCC 0.517 vs 0.513 and 0.506; the candidates differ by at most
+   0.03 breaths/min. --weight-decay sets another value.
 2. One processing for every dataset (profile "unified_as_recorded" = that of the STEAM2 results): respiratory
    band 0.1-0.5 Hz, breathing rates 6-30 breaths/min, reference polarity as recorded, no lag search, the same
    PPG checks, FFT resampling. CapnoBase thus uses its capnogram (band-passed, as recorded) as the target and
@@ -23,9 +22,12 @@ ensemble) with only these changes:
 3. Removed subjects (EXCLUDED_SUBJECTS: STEAM2 12_YJJ, 22_LMS, 26_CKK; BIDMC 27; CapnoBase 0115) are left out
    when the data are read, so they are never a test, training or validation subject.
 4. File name: 261226_RRWaveNet_revised_ICML_fv.
-5. Every result (models, predictions, fold summaries, weight decay check, data quality, summary, run manifest,
-   loading checks) is written under PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv,
-   the folder of the same name as this code.
+5. Every result (models, predictions, fold summaries, data quality, summary, run manifest, loading checks) is
+   written under PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv, the folder of
+   the same name as this code.
+6. Fresh training: results of an earlier version of this code in that folder (no code_version.json of this
+   version) are moved to Replaced_<date_time> in it before training, so every fold is trained anew (none is
+   resumed from them); results of this version are resumed as usual.
 Resume (as 261013_RRWaveNet_Final): a fold whose model is stored with the same model, epochs, processing profile
 and inference is not trained again, an interrupted one continues from its last epoch; --no-resume trains every
 fold again.
@@ -152,14 +154,15 @@ Summary
 * per_subject_fft.csv, minutes_final.csv, training_gap.csv (best epoch,
   validation loss, train / validation gap, validation subjects per fold);
 * learning curves (mean +- SD over folds, training and validation loss).
-Weight_Decay_Check\: the check of the 261013 results that fixed the weight
-decay (per candidate and per subject) and the value used.
+WD_check (workbook): the check of the 261013 results that fixed the weight
+decay at 0.1 (WEIGHT_DECAY_CHECK).
 
 Outputs (revised version: PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv)
   full_wd{wd}\01_w10s_nonoverlap\{dataset}\Members\m0\   models, learning
       curves, training audits and test predictions
   full_wd{wd}\01_w10s_nonoverlap\{dataset}\Fold_Summaries\   per fold
-  Weight_Decay_Check\, Data_Quality\, Summary\ (tables, figures, workbook), run_manifest.json
+  Data_Quality\, Summary\ (tables, figures, workbook), run_manifest.json, code_version.json
+  Replaced_<date_time>\   results of an earlier version of this code, moved aside
 
 Run (GPU):                       python 261226_RRWaveNet_revised_ICML_fv.py   (Spyder: runfile, no options;
                                  resume is on: stored folds are kept, only the others are trained)
@@ -183,6 +186,7 @@ import math
 import os
 import random
 import re
+import shutil
 import time
 import warnings
 from dataclasses import dataclass
@@ -320,11 +324,29 @@ WEIGHT_DECAY_261007 = 5e-5
 # decoupled): per-step decay 2e-6, 2e-5 and 2e-4 at the starting learning
 # rate. In 261013 member m0 was trained with each candidate in every fold.
 WEIGHT_DECAY_CANDIDATES = (1e-2, 1e-1, 1.0)
-# Revised version: one fixed weight decay, one model per fold. None = the candidate that performed best in the
-# 261013 results in WD_CHECK_ROOT (check_weight_decay; saved in Weight_Decay_Check and reused); a number fixes
-# it by hand (as --weight-decay).
-FIXED_WEIGHT_DECAY: Optional[float] = None
-WD_CHECK_ROOT = WORKSPACE / "261013_RRWavNet_STEAM_BIDMC_v1"
+# Revised version: one fixed weight decay, one model per fold.
+FIXED_WEIGHT_DECAY = 0.1
+# The check that fixed it (2026-12-26): m0 of every candidate in the 261013 results
+# (D:\PPG2RSP_RRWaveNet_Inspired\261013_RRWavNet_STEAM_BIDMC_v1; folds with all three candidates, removed subjects
+# left out). Dataset, weight decay, subjects, subject FFT MAE mean and SD (breaths/min), waveform PCC mean and SD,
+# mean validation loss. The lowest pooled mean subject FFT MAE decided.
+WEIGHT_DECAY_CHECK = (
+    ("All datasets", 0.01, 94, 1.007, 0.713, 0.513, 0.346, 0.2862),
+    ("All datasets", 0.1, 94, 0.988, 0.686, 0.517, 0.341, 0.2858),
+    ("All datasets", 1.0, 94, 1.012, 0.723, 0.506, 0.349, 0.2790),
+    ("CapnoBase", 0.01, 1, 0.551, float("nan"), 0.891, float("nan"), 0.1661),
+    ("CapnoBase", 0.1, 1, 0.551, float("nan"), 0.892, float("nan"), 0.1662),
+    ("CapnoBase", 1.0, 1, 0.551, float("nan"), 0.905, float("nan"), 0.1643),
+    ("BIDMC", 0.01, 52, 0.895, 0.676, 0.453, 0.276, 0.3257),
+    ("BIDMC", 0.1, 52, 0.887, 0.640, 0.460, 0.263, 0.3254),
+    ("BIDMC", 1.0, 52, 0.946, 0.715, 0.443, 0.278, 0.3177),
+    ("STEAM2", 0.01, 41, 1.160, 0.744, 0.580, 0.410, 0.2392),
+    ("STEAM2", 0.1, 41, 1.127, 0.731, 0.580, 0.412, 0.2385),
+    ("STEAM2", 1.0, 41, 1.106, 0.736, 0.576, 0.413, 0.2326),
+)
+# Revised version: the version of the results in PROJECT_ROOT (code_version.json); results of another version are
+# moved aside before training (fresh training).
+CODE_VERSION = "261226_RRWaveNet_revised_ICML_fv, weight decay 0.1 fixed (2026-12-26)"
 # The one model of a fold (m0; its seed is that of 261013's m0).
 SELECTION_MEMBER = 0
 LOSS_WEIGHTS = (0.45, 0.45, 0.10)
@@ -4442,126 +4464,41 @@ def epoch_limit(args: argparse.Namespace, variant: Variant) -> int:
     return variant.epochs if args.epoch_cap is None else min(variant.epochs, args.epoch_cap)
 
 
-def weight_decay_check_paths(results_root: Path) -> Tuple[Path, Path, Path]:
-    root = results_root / "Weight_Decay_Check"
-    return (
-        root / "weight_decay_choice.json",
-        root / "weight_decay_check.csv",
-        root / "weight_decay_check_subjects.csv",
+def weight_decay_check_table() -> pd.DataFrame:
+    """Revised version: the check of the 261013 results that fixed the weight decay (WEIGHT_DECAY_CHECK)."""
+    return pd.DataFrame(
+        WEIGHT_DECAY_CHECK,
+        columns=["Dataset", "Weight_Decay", "N_Subjects", "Subject_FFT_MAE_Mean", "Subject_FFT_MAE_SD",
+                 "Wave_PCC_Mean", "Wave_PCC_SD", "Best_Val_Loss_Mean"],
     )
 
 
-def check_weight_decay(check_root: Path, spec: WindowSpec) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """Revised version: performance of every weight decay candidate in the 261013 results.
-
-    In 261013 member m0 was trained with every candidate in every fold. Per fold and candidate the stored m0
-    summary gives the subject FFT MAE, the waveform PCC and the validation loss; only finished models (all
-    epochs allowed, the 261013 model), folds that have every candidate and subjects that are not removed are
-    used. Returns the per-subject rows and the per-candidate table (every dataset found pooled, and each one).
-    """
-    rows = []
-    for dataset_key in DATASET_ORDER:
-        label = DATASET_CONFIGS[dataset_key]["label"]
-        for wd in WEIGHT_DECAY_CANDIDATES:
-            model_key = ModelOptions(weight_decay=float(wd)).key
-            folder = condition_root(check_root, variant_name(wd), spec, dataset_key) / "Fold_Summaries"
-            for path in sorted(folder.glob(f"*_m{SELECTION_MEMBER}_summary.json")):
-                summary = read_json(path) or {}
-                subject = str(summary.get("Subject", ""))
-                mae = pd.to_numeric(summary.get("RR_MAE_Wave_FFT"), errors="coerce")
-                if (
-                    summary.get("Model") != model_key
-                    or int(summary.get("Max_Epochs", -1)) != DEFAULT_EPOCHS
-                    or not subject
-                    or is_excluded(dataset_key, subject)
-                    or not np.isfinite(mae)
-                ):
-                    continue
-                rows.append({
-                    "Dataset": label,
-                    "Subject": subject,
-                    "Weight_Decay": float(wd),
-                    "FFT_MAE": float(mae),
-                    "Wave_PCC": pd.to_numeric(summary.get("Wave_PCC_Mean"), errors="coerce"),
-                    "Best_Val_Loss": pd.to_numeric(summary.get("Best_Val_Loss"), errors="coerce"),
-                    "Best_Epoch": summary.get("Best_Epoch"),
-                    "Summary_File": str(path),
-                })
-    subjects = pd.DataFrame(rows)
-    if subjects.empty:
-        return subjects, pd.DataFrame()
-    subjects = subjects.drop_duplicates(["Dataset", "Subject", "Weight_Decay"])
-    complete = subjects.groupby(["Dataset", "Subject"])["Weight_Decay"].transform("nunique")
-    subjects = subjects[complete == len(WEIGHT_DECAY_CANDIDATES)].reset_index(drop=True)
-    if subjects.empty:
-        return subjects, pd.DataFrame()
-    lowest = subjects.loc[subjects.groupby(["Dataset", "Subject"])["FFT_MAE"].idxmin()]
-    subjects["Lowest_MAE_Of_Subject"] = subjects.index.isin(lowest.index)
-    table_rows = []
-    groups = [("All datasets", subjects)] + list(subjects.groupby("Dataset", sort=False))
-    for group, frame in groups:
-        for wd, part in frame.groupby("Weight_Decay"):
-            table_rows.append({
-                "Dataset": group,
-                "Weight_Decay": float(wd),
-                "N_Subjects": int(len(part)),
-                "Subject_FFT_MAE_Mean": float(part["FFT_MAE"].mean()),
-                "Subject_FFT_MAE_SD": float(part["FFT_MAE"].std(ddof=1)) if len(part) > 1 else np.nan,
-                "Wave_PCC_Mean": float(part["Wave_PCC"].mean()),
-                "Wave_PCC_SD": float(part["Wave_PCC"].std(ddof=1)) if len(part) > 1 else np.nan,
-                "Best_Val_Loss_Mean": float(part["Best_Val_Loss"].mean()),
-                "N_Subjects_Lowest_MAE": int(part["Lowest_MAE_Of_Subject"].sum()),
-            })
-    return subjects, pd.DataFrame(table_rows)
+# Results of a run in PROJECT_ROOT (the code and other files there are never moved).
+RESULT_ITEMS = ("Weight_Decay_Check", "Data_Quality", "Summary")
+RESULT_PREFIXES = ("full_wd", "failed_members", "run_manifest")
 
 
-def resolve_weight_decay(args: argparse.Namespace, results_root: Path, spec: WindowSpec) -> Tuple[float, dict]:
-    """Revised version: the fixed weight decay - by hand (--weight-decay, FIXED_WEIGHT_DECAY), else the value
-    saved by an earlier run, else the best candidate of the 261013 results (saved for the later runs)."""
-    choice_path, table_path, subjects_path = weight_decay_check_paths(results_root)
-    if args.weight_decay is not None:
-        return float(args.weight_decay), {"Weight_Decay": float(args.weight_decay), "Source": "--weight-decay"}
-    if FIXED_WEIGHT_DECAY is not None:
-        return float(FIXED_WEIGHT_DECAY), {"Weight_Decay": float(FIXED_WEIGHT_DECAY), "Source": "FIXED_WEIGHT_DECAY"}
-    stored = read_json(choice_path)
-    if stored is not None and stored.get("Weight_Decay") is not None:
-        print(f"Weight decay {float(stored['Weight_Decay']):g}: saved check ({choice_path})")
-        return float(stored["Weight_Decay"]), stored
-    check_root = Path(args.wd_check_root)
-    subjects, table = check_weight_decay(check_root, spec)
-    if table.empty:
-        raise RuntimeError(
-            f"No 261013 results with every weight decay candidate found in {check_root} to fix the weight decay. "
-            "Give --wd-check-root (the 261013 results folder) or set the value with --weight-decay."
-        )
-    pooled = table[table["Dataset"] == "All datasets"].sort_values(
-        ["Subject_FFT_MAE_Mean", "Wave_PCC_Mean", "Weight_Decay"], ascending=[True, False, True]
+def start_fresh(results_root: Path) -> None:
+    """Revised version (fresh training): results of an earlier version of this code (no code_version.json of
+    CODE_VERSION) are moved to Replaced_<date_time> before training, so no fold is reused or resumed from them."""
+    marker = results_root / "code_version.json"
+    if (read_json(marker) or {}).get("Code_Version") == CODE_VERSION:
+        return
+    items = sorted(
+        path for path in results_root.iterdir()
+        if path.name in RESULT_ITEMS or path.name.startswith(RESULT_PREFIXES)
     )
-    best = pooled.iloc[0]
-    record = {
-        "Weight_Decay": float(best["Weight_Decay"]),
-        "Source": f"best candidate of the 261013 results in {check_root}",
-        "Criterion": (
-            "lowest mean subject FFT MAE of m0 over the folds that have every candidate (removed subjects left "
-            "out, every dataset found pooled); tie: higher waveform PCC, then the smaller value"
-        ),
-        "Datasets": sorted(subjects["Dataset"].unique().tolist()),
-        "N_Subjects": int(best["N_Subjects"]),
-        "Candidates": pooled.to_dict(orient="records"),
-        "Check_Date": time.strftime("%Y-%m-%d %H:%M:%S"),
-    }
-    choice_path.parent.mkdir(parents=True, exist_ok=True)
-    table.to_csv(table_path, index=False, encoding="utf-8-sig")
-    subjects.to_csv(subjects_path, index=False, encoding="utf-8-sig")
-    choice_path.write_text(json.dumps(record, indent=2, default=_json_default), encoding="utf-8")
-    print(f"\nWeight decay check (261013 results, m0 of every candidate; {check_root}):")
-    for _, row in table.iterrows():
-        print(f"  {row['Dataset']:<12s} wd {row['Weight_Decay']:<5g} n {row['N_Subjects']:>3d}  subject FFT MAE "
-              f"{mean_sd_text(row['Subject_FFT_MAE_Mean'], row['Subject_FFT_MAE_SD'])}  PCC "
-              f"{mean_sd_text(row['Wave_PCC_Mean'], row['Wave_PCC_SD'])}  val loss {row['Best_Val_Loss_Mean']:.4f}  "
-              f"lowest MAE in {row['N_Subjects_Lowest_MAE']} subjects")
-    print(f"  -> weight decay fixed at {record['Weight_Decay']:g} (saved: {choice_path})")
-    return record["Weight_Decay"], record
+    if items:
+        backup = results_root / f"Replaced_{time.strftime('%Y%m%d_%H%M%S')}"
+        backup.mkdir(parents=True, exist_ok=True)
+        for item in items:
+            shutil.move(str(item), str(backup / item.name))
+        print(f"Results of an earlier version moved to {backup} ({', '.join(item.name for item in items)}); "
+              "every fold is trained anew.")
+    marker.write_text(
+        json.dumps({"Code_Version": CODE_VERSION, "Started": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2),
+        encoding="utf-8",
+    )
 
 
 def fold_done(
@@ -4815,10 +4752,7 @@ def summarize_results(
     per_subject = pd.concat(subject_tables, ignore_index=True) if subject_tables else pd.DataFrame()
     final_all = pd.concat(final_frames, ignore_index=True) if final_frames else pd.DataFrame()
     missing = pd.DataFrame(missing_rows)
-    check_table_path = weight_decay_check_paths(results_root)[1]
-    check_table = (
-        pd.read_csv(check_table_path, encoding="utf-8-sig") if check_table_path.exists() else pd.DataFrame()
-    )
+    check_table = weight_decay_check_table()
     tables = {
         "fft_davies_overall": overall,
         "fft_davies_overall_mean_sd": mean_sd,
@@ -4936,8 +4870,16 @@ def run_experiment(args: argparse.Namespace) -> None:
                 release_memory()
         return
 
-    # Revised version: one fixed weight decay (checked on the 261013 results, or given by hand).
-    weight_decay, weight_decay_record = resolve_weight_decay(args, results_root, window_specs[0])
+    # Revised version: fresh training (results of an earlier version moved aside) and one fixed weight decay.
+    if not args.summary_only and shard_index == 0:
+        start_fresh(results_root)
+    weight_decay = float(args.weight_decay)
+    weight_decay_record = {
+        "Weight_Decay": weight_decay,
+        "Source": "FIXED_WEIGHT_DECAY" if weight_decay == FIXED_WEIGHT_DECAY else "--weight-decay",
+        "Check_of_261013_results": weight_decay_check_table().to_dict(orient="records"),
+        "Code_Version": CODE_VERSION,
+    }
     VARIANTS = build_variants((weight_decay,))
     variants = list(VARIANTS.values())
     manifest = build_manifest(args, results_root, device, variants, window_specs, dataset_keys, weight_decay_record)
@@ -5053,17 +4995,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--weight-decay",
         type=float,
-        default=None,
-        help=(
-            "Fixed weight decay by hand. Default: the value saved in Weight_Decay_Check, else the best "
-            "candidate of the 261013 results (--wd-check-root)."
-        ),
-    )
-    parser.add_argument(
-        "--wd-check-root",
-        type=Path,
-        default=WD_CHECK_ROOT,
-        help="261013 results folder for the weight decay check (default %(default)s).",
+        default=FIXED_WEIGHT_DECAY,
+        help="Fixed weight decay (default %(default)s, from the check of the 261013 results).",
     )
     parser.add_argument(
         "--val-subject-ratio",
