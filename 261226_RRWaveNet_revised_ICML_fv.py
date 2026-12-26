@@ -1,6 +1,6 @@
 r"""261226_RRWaveNet_revised_ICML_fv: RRWaveNet for the ICML comparison - one model per LOSOCV fold with a fixed
-weight decay, one processing for CapnoBase, BIDMC and STEAM2, the removed subjects left out (10 s windows,
-subject-wise validation, LOSOCV).
+weight decay, the processing of the earlier CapnoBase results for CapnoBase, BIDMC and STEAM2 (artifacts removed),
+the removed subjects left out (10 s windows, subject-wise validation, LOSOCV).
 
 Revised version (ICML)
 ----------------------
@@ -12,13 +12,22 @@ ensemble) with only these changes:
    fold with all three candidates, removed subjects left out; checked on 2026-12-26, WEIGHT_DECAY_CHECK): 0.988
    vs 1.007 (1e-2) and 1.012 (1) breaths/min, PCC 0.517 vs 0.513 and 0.506; the candidates differ by at most
    0.03 breaths/min. --weight-decay sets another value.
-2. One processing for every dataset (profile "unified_as_recorded" = that of the STEAM2 results): respiratory
-   band 0.1-0.5 Hz, breathing rates 6-30 breaths/min, reference polarity as recorded, no lag search, the same
-   PPG checks, FFT resampling. CapnoBase thus uses its capnogram (band-passed, as recorded) as the target and
-   breaths detected on it, like BIDMC and STEAM2; its expert breath labels and artifact labels, the label-phase
-   target, the 0.05-1 Hz band, the 3-60 breaths/min range and the lag search are not used. BIDMC: the zero-lag
-   sign rule of 261013 is replaced by the polarity as recorded (that rule flips a reference at random when the
-   PPG and the reference are a fraction of a cycle apart; see the STEAM2 note below).
+2. One processing for every dataset: that of the earlier CapnoBase results (profile "capnography_wide_rr", the
+   same values), now for BIDMC and STEAM2 too:
+   * respiratory band 0.05 Hz to 0.5 x PPG heart rate (clipped to 0.5-1.0 Hz), breathing rates 3-60 breaths/min,
+     PPG beats 40-220 bpm, polyphase resampling, FFT rate with the f/2, f/3 check;
+   * the reference is delay-aligned to the PPG respiratory component (lag search over at least 3 s and half a
+     breath period, polarity as recorded, never flipped): a window of half a breath period reaches every phase,
+     so the BIDMC references of either sign and the capnogram delays are aligned the same way (261013: BIDMC
+     zero-lag sign rule, STEAM2 as recorded without alignment);
+   * waveform target: the label-phase waveform where expert breath labels exist (CapnoBase), else the aligned
+     reference (BIDMC impedance, STEAM2 belt); ground truth: the expert labels (CapnoBase), else the breaths
+     detected on the reference;
+   * artifacts and data selection as before: the expert artifact labels of CapnoBase (PPG artifacts unusable
+     input, CO2 artifacts invalidate the reference) and, for every dataset, the detection of the existing quality
+     checks (PPG and reference structural quality, RRest reference quality: count-orig and FFT rate within 2
+     breaths/min); windows below the usable share are not used, training windows need a valid reference, and
+     only minutes with a valid reference are scored.
 3. Removed subjects (EXCLUDED_SUBJECTS: STEAM2 12_YJJ, 22_LMS, 26_CKK; BIDMC 27; CapnoBase 0115) are left out
    when the data are read, so they are never a test, training or validation subject.
 4. File name: 261226_RRWaveNet_revised_ICML_fv.
@@ -27,14 +36,15 @@ ensemble) with only these changes:
    the same name as this code.
 6. Fresh training: results of an earlier version of this code in that folder (no code_version.json of this
    version) are moved to Replaced_<date_time> in it before training, so every fold is trained anew (none is
-   resumed from them); results of this version are resumed as usual.
+   resumed from them); results of this version are resumed as usual. (The results of the version with the
+   unified 0.1-0.5 Hz processing are such earlier results.)
 Resume (as 261013_RRWaveNet_Final): a fold whose model is stored with the same model, epochs, processing profile
 and inference is not trained again, an interrupted one continues from its last epoch; --no-resume trains every
 fold again.
 The network (the same layers and 9,377 parameters), the input, loss, training (epochs, early stopping,
 subject-wise validation), seeds and the evaluation are those of 261013, unchanged. The rest of this text is that
-of 261013 (where it speaks of members m1 / m2, the ensemble, the weight decay selection, CapnoBase labels or
-dataset-specific processing: not in this version; the Summary and Outputs sections are those of this version).
+of 261013 (where it speaks of members m1 / m2, the ensemble, the weight decay selection or of the adult
+processing of BIDMC and STEAM2: not in this version; the Summary and Outputs sections are those of this version).
 
 261013_RRWaveNet_Adult_SubjectVal_WD: 261007_RRWaveNet_Ensemble_NoEvent
 for the adult datasets (BIDMC, STEAM2), 10 s windows, with subject-wise
@@ -242,7 +252,8 @@ DATASET_CONFIGS = {
         ),
         "target_fs": 128,
         "default_fs": 125,
-        "profile": "unified_as_recorded",
+        # Revised version: the processing of the earlier CapnoBase results (261013: adult_fixed_band).
+        "profile": "capnography_wide_rr",
     },
     "capnobase": {
         "label": "CapnoBase",
@@ -252,12 +263,14 @@ DATASET_CONFIGS = {
         ),
         "target_fs": 128,
         "default_fs": 300,
-        # Revised version: the processing of every dataset; the capnogram is the
-        # target and its breaths are detected, as for BIDMC and STEAM2. The expert
-        # breath labels and artifact labels ({case}_8min_labels.csv) are not used.
-        "profile": "unified_as_recorded",
-        "expert_breath_labels": False,
-        "use_artifact_labels": False,
+        "profile": "capnography_wide_rr",
+        # Expert CO2 breath annotations ({case}_8min_labels.csv) are the
+        # ground truth when present; detection is the fallback.
+        "expert_breath_labels": True,
+        # Expert artifact spans: PPG artifacts are unusable input samples,
+        # CO2 artifacts invalidate the reference (training windows and
+        # scored minutes that overlap them are excluded).
+        "use_artifact_labels": True,
     },
     "steam2": {
         "label": "STEAM2",
@@ -273,7 +286,8 @@ DATASET_CONFIGS = {
         # EEGLAB sessions (EEG.data, EEG.srate = 200 Hz, one channel labelled
         # PPG or RSP); default_fs is used only when a file has no srate.
         "default_fs": 200,
-        "profile": "unified_as_recorded",
+        # Revised version: the processing of the earlier CapnoBase results (261013: adult_belt_as_recorded).
+        "profile": "capnography_wide_rr",
     },
 }
 
@@ -346,7 +360,8 @@ WEIGHT_DECAY_CHECK = (
 )
 # Revised version: the version of the results in PROJECT_ROOT (code_version.json); results of another version are
 # moved aside before training (fresh training).
-CODE_VERSION = "261226_RRWaveNet_revised_ICML_fv, weight decay 0.1 fixed (2026-12-26)"
+CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv, weight decay 0.1 fixed, CapnoBase processing (capnography_wide_rr) "
+                "for every dataset (2026-12-26)")
 # The one model of a fold (m0; its seed is that of 261013's m0).
 SELECTION_MEMBER = 0
 LOSS_WEIGHTS = (0.45, 0.45, 0.10)
@@ -440,22 +455,7 @@ ANALYSIS_PROFILES = {
         "fft_subharmonic_check": False,
         "resampler": "fft",
     },
-    # Revised version: one processing for every dataset (CapnoBase, BIDMC, STEAM2) - that of the STEAM2
-    # results: fixed 0.1-0.5 Hz, 6-30 breaths/min, reference polarity as recorded, no lag search.
-    "unified_as_recorded": {
-        "description": "one processing for every dataset: fixed 0.1-0.5 Hz, 6-30 bpm, reference polarity as recorded",
-        "band_hz": RESP_BAND_HZ,
-        "adaptive_upper": False,
-        "rr_band_bpm": RR_BAND_BPM,
-        "min_breath_interval_sec": 1.5,
-        "ppg_hr_range_bpm": (PPG_HR_MIN_BPM, PPG_HR_MAX_BPM),
-        "ppg_spectral_beat_distance": False,
-        "max_target_lag_sec": 0.0,  # no lag search
-        "fixed_target_polarity": True,
-        "target_polarity": "as_recorded",
-        "fft_subharmonic_check": False,
-        "resampler": "fft",
-    },
+    # Revised version: capnography_wide_rr (below) is the processing of every dataset (CapnoBase, BIDMC, STEAM2).
     "capnography_wide_rr": {
         "description": (
             "0.05 Hz to clip(0.5 x PPG heart rate, 0.5, 1.0) Hz, capnogram "
@@ -4295,7 +4295,7 @@ def build_manifest(
             "subjects_excluded": "the removed subjects (subjects_removed) are not read at all",
             "smart_fusion": "not used",
         },
-        "processing": "one profile for every dataset (unified_as_recorded)",
+        "processing": "the processing of the earlier CapnoBase results for every dataset (capnography_wide_rr)",
         "analysis_profiles": {
             DATASET_CONFIGS[key]["label"]: {
                 "profile": DATASET_CONFIGS[key]["profile"],
@@ -4896,7 +4896,7 @@ def run_experiment(args: argparse.Namespace) -> None:
     print(
         f"Subject-wise validation ({VAL_SUBJECT_RATIO:.0%} of the training subjects); weight decay "
         f"{weight_decay:g} fixed ({weight_decay_record.get('Source', '')}); one model per fold (no ensemble); "
-        f"one processing for every dataset (unified_as_recorded); device={device}"
+        f"CapnoBase processing (capnography_wide_rr) for every dataset; device={device}"
     )
 
     if not args.summary_only:
