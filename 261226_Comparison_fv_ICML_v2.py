@@ -37,12 +37,18 @@ Models and what is read (D:\PPG2RSP_RRWaveNet_Inspired)
       RRest, as in the proposed code); the same for the output and for the reference (CapnoBase reference: with the f/2,
       f/3 check of the proposed code for the harmonics of a capnogram);
     AE = |rate of the output - rate of the reference| (breaths/min); PCC = Pearson r of output and reference.
-  Subject MAE / PCC = mean over the subject's windows; dataset: mean +- SD over its subjects; grand average: the
+  Lag-aligned PCC (v2; the same rule for every model): the proposed code delay-aligns its reference to the PPG,
+    the other two models are scored against their references as recorded; so in every continuous part the output
+    of every model is shifted by the one lag that gives the highest Pearson r with the reference over the whole
+    part (within +-max(3 s, half a breath period of the reference), at most 15 s; polarity never flipped - half a
+    breath period reaches every phase, as in the proposed code), then PCC is taken in the same 60 s windows (the
+    samples shifted out of the part are left out). Rates and AE do not change.
+  Subject MAE / PCC / lag-aligned PCC = mean over the subject's windows; dataset: mean +- SD over its subjects; grand average: the
   subjects of every dataset pooled.
 3-4. Training time per fold (min) and inference time per minute of PPG (ms)
   Training: the time every run recorded for one LOSOCV fold - Proposed: Elapsed_Sec of m0, the one model of the fold
-  (its training loop and its test prediction and scoring); Deep Corr-Encoder: Elapsed_Sec_From_Subject_Start (validation split, training up to
-  200 epochs with early stopping, learning curve, test prediction and scoring); RespDiff: Training_Seconds (the sum
+  (its training loop and its test prediction and scoring); Deep Corr-Encoder: Elapsed_Sec_From_Subject_Start
+  (validation split, training up to 200 epochs with early stopping, learning curve, test prediction and scoring); RespDiff: Training_Seconds (the sum
   of its 400 epoch times).
   Inference: the model on every test window of the held-out subject; per minute of PPG = time per window x windows per
   minute (Proposed and Deep Corr-Encoder: 6 windows of 10 s; RespDiff: 12 segments of 5 s). Proposed and Deep
@@ -76,7 +82,8 @@ axis.
 
 Outputs (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_Comparison_ICML_v1\261226_Comparison_fv_ICML_v2, inside
 the results of 261226_Comparison_ICML_v1, whose kept Deep Corr-Encoder outputs and inference times are reused)
-  Figures\Fig1_MAE_per_dataset.png, Fig1_PCC_per_dataset.png, Fig2_MAE_grand_average.png, Fig2_PCC_grand_average.png,
+  Figures\Fig1_MAE_per_dataset.png, Fig1_PCC_per_dataset.png, Fig1_PCC_aligned_per_dataset.png,
+          Fig2_MAE_grand_average.png, Fig2_PCC_grand_average.png, Fig2_PCC_aligned_grand_average.png,
           Fig3_Training_time_per_dataset.png, Fig3_Inference_time_per_dataset.png, Fig4_Training_time_grand_average.png,
           Fig4_Inference_time_grand_average.png, Fig5_Parameters.png,
           Fig6_Training_FLOPs_per_epoch_per_dataset.png, Fig6_Training_FLOPs_per_fold_per_dataset.png,
@@ -117,7 +124,7 @@ import torch
 import torch.nn as nn
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FuncFormatter, NullFormatter
-from scipy.signal import detrend
+from scipy.signal import correlate, detrend
 from scipy.stats import friedmanchisquare, wilcoxon
 
 # ===========================================================================
@@ -188,6 +195,7 @@ RESPDIFF_WINDOWS_PER_MIN = 12.0  # 5 s segments without overlap
 MEASURES = {
     "MAE": {"label": "MAE", "unit": "breaths/min", "log": False, "file": "MAE"},
     "PCC": {"label": "PCC", "unit": "Pearson r", "log": False, "file": "PCC"},
+    "PCC_Aligned": {"label": "PCC (lag-aligned)", "unit": "Pearson r", "log": False, "file": "PCC_aligned"},
     "Training_Time_min": {"label": "Training time (min / fold)", "unit": "min per fold", "log": True,
                           "file": "Training_time"},
     "Inference_ms_per_min": {"label": "Inference time (ms / min of PPG)", "unit": "ms per minute of PPG",
@@ -198,10 +206,14 @@ MEASURES = {
                                  "file": "Training_FLOPs_per_fold"},
 }
 # figure numbers: measure -> (per dataset, grand average)
-FIGURE_NUMBERS = {"MAE": ("1", "2"), "PCC": ("1", "2"), "Training_Time_min": ("3", "4"),
+FIGURE_NUMBERS = {"MAE": ("1", "2"), "PCC": ("1", "2"), "PCC_Aligned": ("1", "2"), "Training_Time_min": ("3", "4"),
                   "Inference_ms_per_min": ("3", "4"), "Training_TFLOPs_per_epoch": ("6", "7"),
                   "Training_TFLOPs_per_fold": ("6", "7")}
 TRAINING_FLOPS_FACTOR = 3.0  # forward + backward = 3 x forward (the usual estimate)
+# Lag-aligned PCC (v2): one lag of the output per continuous part, within +-max(ALIGN_MIN_LAG_SEC, half a breath
+# period of the reference), at most ALIGN_MAX_LAG_SEC (the lag search of the proposed code); polarity never flipped
+ALIGN_MIN_LAG_SEC = 3.0
+ALIGN_MAX_LAG_SEC = 15.0
 
 # PyTorch's defaults: TF32 matrix products on up to PyTorch 1.11 (the runs: 1.10.2), off from 1.12
 MATMUL_TF32_DEFAULT = tuple(int(x) for x in re.findall(r"\d+", torch.__version__)[:2]) < (1, 12)
@@ -513,13 +525,51 @@ def pearson(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.corrcoef(a[ok], b[ok])[0, 1])
 
 
+def part_lag(pred: np.ndarray, ref: np.ndarray, fs: float, dataset: str) -> Tuple[int, float]:
+    """Lag-aligned PCC (v2): the lag (samples) by which the output is shifted to match the reference best over one
+    continuous part - the highest Pearson r within +-max(3 s, half a breath period of the reference), at most 15 s,
+    without flipping the polarity (the lag search of the proposed code). Returns (lag, r at that lag)."""
+    n = min(len(pred), len(ref))
+    x = np.nan_to_num(np.asarray(pred[:n], dtype=np.float64))
+    y = np.nan_to_num(np.asarray(ref[:n], dtype=np.float64))
+    x, y = x - x.mean(), y - y.mean()
+    scale = float(np.std(x) * np.std(y))
+    if n < 3 or scale < 1e-12:
+        return 0, float("nan")
+    rate = fft_rate(y, fs, RR_BANDS[dataset], REFERENCE_SUBHARMONIC[dataset])
+    half_period = 30.0 / rate if finite(rate) and rate > 0 else 0.0
+    max_lag = min(int(round(min(max(ALIGN_MIN_LAG_SEC, half_period), ALIGN_MAX_LAG_SEC) * fs)), n - 3)
+    full = correlate(y, x, mode="full", method="fft")
+    lags = np.arange(-(n - 1), n)
+    window = np.abs(lags) <= max_lag
+    values = full[window] / ((n - np.abs(lags[window])) * scale)
+    best = int(np.argmax(values))
+    return int(lags[window][best]), float(values[best])
+
+
+def shifted_output(pred: np.ndarray, lag: int) -> np.ndarray:
+    """The output moved later by lag samples (earlier when negative); samples moved out of the part are NaN."""
+    pred = np.asarray(pred, dtype=np.float64)
+    out = np.full(len(pred), np.nan)
+    if lag >= 0:
+        out[lag:] = pred[:len(pred) - lag]
+    else:
+        out[:lag] = pred[-lag:]
+    return out
+
+
 def score_windows(series: Sequence[Tuple[np.ndarray, np.ndarray]], fs: float, dataset: str) -> List[dict]:
-    """Every non-overlapping 60 s window of every continuous part (output, reference): rates, AE and PCC."""
+    """Every non-overlapping 60 s window of every continuous part (output, reference): rates, AE, PCC and the
+    lag-aligned PCC (the output shifted by the lag of its part)."""
     length = int(round(EVAL_SEC * fs))
     band, check = RR_BANDS[dataset], REFERENCE_SUBHARMONIC[dataset]
     rows = []
     for part, (pred, ref) in enumerate(series, start=1):
         count = min(len(pred), len(ref)) // length
+        if count == 0:
+            continue
+        lag, lag_r = part_lag(pred, ref, fs, dataset)
+        aligned = shifted_output(pred[:min(len(pred), len(ref))], lag)
         for window in range(count):
             p = np.asarray(pred[window * length:(window + 1) * length], dtype=np.float64)
             r = np.asarray(ref[window * length:(window + 1) * length], dtype=np.float64)
@@ -528,15 +578,19 @@ def score_windows(series: Sequence[Tuple[np.ndarray, np.ndarray]], fs: float, da
             rows.append({"Part": part, "Window": window + 1, "Start_Sec": window * EVAL_SEC,
                          "Ref_RR": ref_rate, "Pred_RR": pred_rate,
                          "AE": abs(pred_rate - ref_rate) if finite(ref_rate) and finite(pred_rate) else float("nan"),
-                         "PCC": pearson(p, r)})
+                         "PCC": pearson(p, r),
+                         "PCC_Aligned": pearson(aligned[window * length:(window + 1) * length], r),
+                         "Part_Lag_Sec": lag / float(fs), "Part_Lag_R": lag_r})
     return rows
 
 
 def subject_scores(rows: Sequence[dict]) -> dict:
     ae = np.array([r["AE"] for r in rows], dtype=float)
     pcc = np.array([r["PCC"] for r in rows], dtype=float)
+    aligned = np.array([r["PCC_Aligned"] for r in rows], dtype=float)
     return {"MAE": float(np.nanmean(ae)) if np.isfinite(ae).any() else float("nan"),
             "PCC": float(np.nanmean(pcc)) if np.isfinite(pcc).any() else float("nan"),
+            "PCC_Aligned": float(np.nanmean(aligned)) if np.isfinite(aligned).any() else float("nan"),
             "Windows": int(len(rows)), "Windows_With_AE": int(np.isfinite(ae).sum())}
 
 
@@ -1113,7 +1167,7 @@ def number_text(value: float) -> str:
 def label_text(mean: float, sd: float, measure: str) -> str:
     if np.isfinite(sd) and abs(sd) <= 1e-9 * max(abs(mean), 1e-300):
         sd = 0.0  # equal values (rounding noise)
-    if measure in ("MAE", "PCC"):
+    if measure in ("MAE", "PCC", "PCC_Aligned"):
         return f"{mean:.2f} ± {sd:.2f}" if np.isfinite(sd) else f"{mean:.2f}"
     size = abs(mean)
     # the mean with 3 significant digits (at least 0 decimals), the SD with the same decimals
@@ -1345,7 +1399,8 @@ def model_rows(dataset: str, key: str, model: str, fold: dict, series, fs: float
         if finite(fold.get("Epochs")):
             per_fold = per_epoch * float(fold["Epochs"])
     return {"Dataset": dataset, "Key": key, "Subject": fold["Subject"], "Model": model,
-            "MAE": scores["MAE"], "PCC": scores["PCC"], "Windows_60s": scores["Windows"],
+            "MAE": scores["MAE"], "PCC": scores["PCC"], "PCC_Aligned": scores["PCC_Aligned"],
+            "Windows_60s": scores["Windows"],
             "Windows_With_AE": scores["Windows_With_AE"],
             "Training_Time_min": float(training) / 60.0 if finite(training) else float("nan"),
             "Inference_ms_per_min": per_min, "Training_TFLOPs_per_epoch": per_epoch,
