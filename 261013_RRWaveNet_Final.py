@@ -1,22 +1,30 @@
 r"""261013_RRWaveNet_Final: RRWaveNet, final version - the code of the BIDMC and STEAM2 results for CapnoBase too
-(10 s windows, subject-wise validation, weight decay selection, three-model ensemble, LOSOCV).
+(10 s windows, subject-wise validation, weight decay selection, single model - no ensemble, LOSOCV).
 
 Final version
 -------------
 This file is 261013_RRWaveNet_Adult_SubjectVal_WD (the code of the BIDMC and STEAM2 results in
 D:\PPG2RSP_RRWaveNet_Inspired\261013_RRWavNet_STEAM_BIDMC_v1) with only these changes:
+* no ensemble: the final model of a fold is the single model m0 of the weight decay chosen by m0's validation
+  loss (the model that made the choice); members m1 and m2 are not trained and no ensemble is formed or scored.
+  m0 is trained exactly as in 261013 (same seed), so the stored m0 of BIDMC and STEAM2 are this final model;
 * CapnoBase too: CapnoBase is trained with this code, exactly as BIDMC and STEAM2 (subject-wise validation, the
-  weight decay chosen per fold from 1e-2 / 1e-1 / 1 by m0, ensemble of m0-m2 of the chosen one), not taken from
+  weight decay chosen per fold from 1e-2 / 1e-1 / 1 by m0, final model m0 of the chosen one), not taken from
   261007 (temporal validation, weight decay 5e-5). Default datasets: CapnoBase, BIDMC, STEAM2 (DEFAULT_DATASETS);
 * results folder: that of the BIDMC and STEAM2 results (PROJECT_ROOT above), so CapnoBase is added next to them
   and the summary covers the three datasets;
-* resume by default (--resume of 261013): a fold whose selection, members and ensemble are stored with the same
-  model, epochs, target profile and inference is not trained again (the finished BIDMC and STEAM2 folds), an
-  interrupted member continues from its last epoch; --no-resume trains every member again;
+* resume by default (--resume of 261013): a fold whose selection and m0 of every weight decay candidate are
+  stored with the same model, epochs, target profile and inference is not trained again (the finished BIDMC and
+  STEAM2 folds), an interrupted m0 continues from its last epoch; --no-resume trains every m0 again. Stored m1,
+  m2 and ensemble files of 261013 are neither read nor changed;
+* summary (single models): Summary_Final\ and run_manifest_Final.json, so the 261013 ensemble summary in
+  Summary\ and its run_manifest.json are kept;
 * safety: a dataset that has stored member results of which none matches this code is not trained (so they are
   never overwritten by mistake); --no-resume trains it.
 The network (the same layers and 9,377 parameters), the input, loss, training, validation subjects, weight decay
-candidates, seeds and the evaluation are those of 261013, unchanged. The rest of this text is that of 261013.
+candidates, seeds and the evaluation are those of 261013, unchanged. The rest of this text is that of 261013
+(where it speaks of members m1 / m2, the ensemble or the ablation table: not in the final version; see the
+Summary and Outputs sections, which are those of the final version).
 
 261013_RRWaveNet_Adult_SubjectVal_WD: 261007_RRWaveNet_Ensemble_NoEvent
 for the adult datasets (BIDMC, STEAM2), 10 s windows, with subject-wise
@@ -127,31 +135,30 @@ mMAE with IQR, waveform PCC mean +- SD.
 
 Summary
 -------
+(final version: Summary_Final\)
 * fft_davies_overall.csv / fft_davies_overall_mean_sd.csv: the final
-  model (ensemble of 3), its single models, and member m0 of every weight
-  decay candidate (single models);
-* ablation_comparison.csv: final ensemble vs its single models (paired
-  Wilcoxon on the subject MAE and the minute AE);
-* reference_comparison.csv: final ensemble vs the 261007 full ensemble
-  (temporal validation, weight decay 5e-5) on the same subjects, when the
+  model (single model m0 of the selected weight decay) and member m0 of
+  every weight decay candidate (single models);
+* reference_comparison.csv: final model vs the 261007 full model m0
+  (single model; temporal validation, weight decay 5e-5) on the same
+  subjects (paired Wilcoxon on the subject MAE and the minute AE), when the
   261007 results are found (--reference-root);
 * weight_decay_selection.csv: per fold the validation loss of every
   candidate and the selected one; selection counts per dataset;
-* learning curves (mean +- SD over folds, training and validation loss per
-  member of the selected candidate) and the train / validation gap at the
-  best epoch.
+* learning curves (mean +- SD over folds, training and validation loss of
+  the final model m0 of the selected candidate) and the train / validation
+  gap at the best epoch.
 
 Outputs (final version: PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261013_RRWavNet_STEAM_BIDMC_v1)
-  full_wd{wd}\01_w10s_nonoverlap\{dataset}\Members\m{k}\   models, learning
+  full_wd{wd}\01_w10s_nonoverlap\{dataset}\Members\m0\   models, learning
       curves, training audits and test predictions
-  full_wd{wd}\01_w10s_nonoverlap\{dataset}\Fold_Summaries\   per member
-      and ensemble
+  full_wd{wd}\01_w10s_nonoverlap\{dataset}\Fold_Summaries\   per model (m0)
   WD_Selection\01_w10s_nonoverlap\{dataset}\{subject}_selection.json
-  Data_Quality\, Summary\ (tables, figures, workbook)
+  Data_Quality\, Summary_Final\ (tables, figures, workbook), run_manifest_Final.json
 
 Run (GPU):                       python 261013_RRWaveNet_Final.py   (Spyder: runfile, no options needed;
                                  resume is on: stored folds are kept, only the others are trained)
-Train every member again:        --no-resume
+Train every m0 again:            --no-resume
 One dataset:                     --datasets capnobase
 Parallel workers (e.g. 2):       --resume --shard 0/2, --resume --shard 1/2
                                  (whole folds are shared out), then
@@ -447,7 +454,6 @@ MODEL_CONFIG = {
     "decoder_dilations": (12, 24),
     "decoder_heads": ("waveform_tanh",),
 }
-ENSEMBLE_MEMBERS = 3
 # Post-fusion representation diagnostics written per member.
 FEATURE_METRICS = (
     "Feature_OffDiag_SignedMean",
@@ -525,8 +531,6 @@ def build_variants(candidates: Sequence[float] = WEIGHT_DECAY_CANDIDATES) -> Dic
 
 
 VARIANTS = build_variants()
-# The single models of "full" scored one by one (no training of their own).
-NO_ENSEMBLE_LABEL = "w/o ensemble (single models)"
 
 
 # ---------------------------------------------------------------------------
@@ -3946,29 +3950,6 @@ SUMMARY_METRICS = (
 )
 
 
-def member_average_metrics(minutes: pd.DataFrame) -> dict:
-    """Metrics of each single model (member), averaged over the members."""
-    rows = [
-        fft_davies_metrics(frame)
-        for _, frame in minutes.groupby("Member", sort=True)
-    ]
-    if not rows:
-        return fft_davies_metrics(pd.DataFrame())
-    table = pd.DataFrame(rows)
-    result = {
-        "N_Subjects": int(table["N_Subjects"].max()),
-        "N_Minutes": int(table["N_Minutes"].max()),
-        "N_Minutes_No_FFT": float(table["N_Minutes_No_FFT"].mean()),
-        "N_Members": int(len(table)),
-    }
-    for metric in SUMMARY_METRICS:
-        result[metric] = float(table[metric].mean())
-        result[f"{metric}_SD_Members"] = (
-            float(table[metric].std(ddof=1)) if len(table) > 1 else np.nan
-        )
-    return result
-
-
 def subject_errors(minutes: pd.DataFrame) -> pd.Series:
     """Per-subject FFT MAE; members are averaged per subject first."""
     have = minutes[np.isfinite(minutes["FFT_AE"])]
@@ -4200,11 +4181,11 @@ def build_manifest(
             }
             for variant in variants
         },
-        "ensemble": {
-            "members": args.members,
-            "combination": "mean of the members' waveform outputs",
-            "seed": "stable_seed('261006-ensemble-member', window, dataset, subject, member), as in 261006",
-            "members_of": "the weight decay candidate selected in the fold",
+        "final_model": {
+            "model": f"single model m{SELECTION_MEMBER} of the weight decay candidate selected in the fold",
+            "ensemble": "none (members m1 / m2 are not trained)",
+            "seed": f"stable_seed('261006-ensemble-member', window, dataset, subject, {SELECTION_MEMBER}), "
+                    "as in 261013 (the same m0)",
         },
         "weight_decay_selection": {
             "candidates": [variant.options.weight_decay for variant in variants],
@@ -4269,6 +4250,7 @@ def condition_root(results_root: Path, variant: str, spec: WindowSpec, dataset_k
 
 
 def member_seed(spec: WindowSpec, dataset_key: str, subject: str, member: int) -> int:
+    # Final version: unchanged, so m0 is the same model as in 261013 (the name is that of 261006).
     return stable_seed("261006-ensemble-member", spec.name, dataset_key, subject, member)
 
 
@@ -4279,15 +4261,6 @@ def member_paths(root: Path, subject: str, member: int) -> Tuple[Path, Path, Pat
         summaries / f"{tag}_m{member}_summary.json",
         summaries / f"{tag}_m{member}_RR60s_windows.csv",
         root / "Members" / f"m{member}" / "Predictions" / f"{tag}_test_outputs.npz",
-    )
-
-
-def ensemble_paths(root: Path, subject: str) -> Tuple[Path, Path, Path]:
-    tag = safe_tag(subject)
-    return (
-        root / "Fold_Summaries" / f"{tag}_ensemble_summary.json",
-        root / "Fold_Summaries" / f"{tag}_ensemble_RR60s_windows.csv",
-        root / "Ensemble_Predictions" / f"{tag}_ensemble_outputs.npz",
     )
 
 
@@ -4410,90 +4383,6 @@ def run_member(
     return summary
 
 
-def evaluate_ensemble(
-    args: argparse.Namespace,
-    results_root: Path,
-    variant: Variant,
-    spec: WindowSpec,
-    dataset_key: str,
-    subject_data: Dict[str, dict],
-    test_subject: str,
-) -> Optional[dict]:
-    """Average the members' outputs on the held-out subject and score them.
-
-    Returns None while a member is missing. A stored ensemble result newer
-    than all its members is reused.
-    """
-    root = condition_root(results_root, variant.name, spec, dataset_key)
-    epochs = variant.epochs if args.epoch_cap is None else min(variant.epochs, args.epoch_cap)
-    members = list(range(args.members))
-    if not all(member_done(root, variant, test_subject, m, epochs) for m in members):
-        return None
-    summary_path, window_path, prediction_path = ensemble_paths(root, test_subject)
-    member_files = [member_paths(root, test_subject, m) for m in members]
-    newest_member = max(path.stat().st_mtime for files in member_files for path in files)
-    stored = read_json(summary_path)
-    if (
-        stored is not None
-        and stored.get("Members") == members
-        and stored.get("Inference", INFERENCE_PROTOCOL) == INFERENCE_PROTOCOL
-        and window_path.exists()
-        and summary_path.stat().st_mtime >= newest_member
-    ):
-        return stored
-    arrays = [dict(np.load(files[2], allow_pickle=False)) for files in member_files]
-    for other in arrays[1:]:
-        if not (
-            np.array_equal(other["segment_ids"], arrays[0]["segment_ids"])
-            and np.array_equal(other["window_starts"], arrays[0]["window_starts"])
-        ):
-            raise RuntimeError(f"{test_subject}: members scored different windows")
-    outputs = {
-        "predictions": np.mean([a["predictions"] for a in arrays], axis=0).astype(np.float32),
-        "targets": arrays[0]["targets"],
-    }
-    summary, window_frame = evaluate_subject_minutes(
-        outputs,
-        test_metadata(subject_data, test_subject),
-        subject_data[test_subject]["references"],
-        TARGET_FS,
-    )
-    prediction_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        prediction_path,
-        **outputs,
-        segment_ids=arrays[0]["segment_ids"],
-        window_starts=arrays[0]["window_starts"],
-        seeds=np.asarray([int(a["seed"]) for a in arrays], dtype=np.int64),
-        model_key=np.asarray(variant.options.key),
-    )
-    dataset_label = DATASET_CONFIGS[dataset_key]["label"]
-    summary.update(
-        {
-            "Dataset": dataset_label,
-            "Subject": str(test_subject),
-            "Variant": variant.name,
-            "Members": members,
-            "Inference": INFERENCE_PROTOCOL,
-            "Seeds": [int(a["seed"]) for a in arrays],
-            "Window_Config": spec.name,
-            "Model": variant.options.key,
-            "Model_Label": variant.options.label,
-        }
-    )
-    summary.update(subject_data[test_subject]["reference_diagnostics"])
-    if not window_frame.empty:
-        window_frame.insert(0, "Variant", variant.name)
-        window_frame.insert(0, "Subject", str(test_subject))
-        window_frame.insert(0, "Dataset", dataset_label)
-    window_frame.to_csv(window_path, index=False, encoding="utf-8-sig")
-    summary_path.write_text(
-        json.dumps(summary, indent=2, default=_json_default),
-        encoding="utf-8",
-    )
-    return summary
-
-
 def epoch_limit(args: argparse.Namespace, variant: Variant) -> int:
     return variant.epochs if args.epoch_cap is None else min(variant.epochs, args.epoch_cap)
 
@@ -4577,15 +4466,15 @@ def fold_done(
     dataset_key: str,
     subject: str,
 ) -> bool:
-    found = stored_selection(results_root, variants, spec, dataset_key, subject)
-    if found is None:
+    """Final version: the weight decay choice and m0 of every candidate (the final model is m0 of the
+    chosen one; no members m1 / m2, no ensemble)."""
+    if stored_selection(results_root, variants, spec, dataset_key, subject) is None:
         return False
-    _, variant = found
-    root = condition_root(results_root, variant.name, spec, dataset_key)
     return all(
-        member_done(root, variant, subject, member, epoch_limit(args, variant))
-        for member in range(args.members)
-    ) and ensemble_paths(root, subject)[0].exists()
+        member_done(condition_root(results_root, variant.name, spec, dataset_key), variant, subject,
+                    SELECTION_MEMBER, epoch_limit(args, variant))
+        for variant in variants
+    )
 
 
 def stored_member_results(
@@ -4612,8 +4501,9 @@ def run_fold(
     test_subject: str,
     device: torch.device,
 ) -> Optional[dict]:
-    """One LOSOCV fold: member m0 with every weight decay candidate, the
-    choice by validation loss, members m1.. with the chosen one, ensemble."""
+    """One LOSOCV fold: member m0 with every weight decay candidate and the
+    choice by validation loss. Final version: the final model is m0 of the
+    chosen candidate (single model, no members m1.., no ensemble)."""
     label = DATASET_CONFIGS[dataset_key]["label"]
 
     def report(summary: Optional[dict], variant: Variant, member: int) -> None:
@@ -4638,22 +4528,14 @@ def run_fold(
     chosen = {variant.name: variant for variant in variants}[selection["Selected_Variant"]]
     losses = ", ".join(f"{row['Weight_Decay']:g}: {row['Best_Val_Loss']:.4f}" for row in selection["Candidates"])
     print(f"    {label} {test_subject}: validation loss {losses} -> weight decay {chosen.options.weight_decay:g}")
-    for member in range(args.members):
-        if member == SELECTION_MEMBER:
-            continue
-        report(
-            run_member(args, results_root, chosen, spec, dataset_key, subject_data, subjects,
-                       test_subject, member, device),
-            chosen,
-            member,
-        )
-    ensemble = evaluate_ensemble(args, results_root, chosen, spec, dataset_key, subject_data, test_subject)
-    if ensemble is not None:
+    final = read_json(member_paths(condition_root(results_root, chosen.name, spec, dataset_key), test_subject,
+                                   SELECTION_MEMBER)[0])
+    if final is not None:
         print(
-            f"    {label} {test_subject}: ensemble of {args.members} (wd {chosen.options.weight_decay:g}) "
-            f"FFT MAE={ensemble['RR_MAE_Wave_FFT']:.3f}"
+            f"    {label} {test_subject}: final model m{SELECTION_MEMBER} (wd {chosen.options.weight_decay:g}, "
+            f"single model) FFT MAE={final['RR_MAE_Wave_FFT']:.3f}"
         )
-    return ensemble
+    return final
 
 
 def read_minutes(paths: Sequence[Path]) -> pd.DataFrame:
@@ -4747,15 +4629,16 @@ def summarize_results(
     window_specs: Sequence[WindowSpec],
     dataset_keys: Sequence[str],
 ) -> None:
-    """Score the ensembles of the selected weight decay and write the summary,
-    the weight decay selection, the learning curves and the comparison with
-    261007."""
-    summary_root = results_root / "Summary"
+    """Score the final models (m0 of the selected weight decay, single models)
+    and write the summary, the weight decay selection, the learning curves and
+    the comparison with 261007 (its m0). Final version: Summary_Final, so the
+    261013 ensemble summary in Summary is kept."""
+    summary_root = results_root / "Summary_Final"
     figure_root = summary_root / "Figures"
     figure_root.mkdir(parents=True, exist_ok=True)
     reference_root = Path(args.reference_root) if args.reference_root else None
-    overall_rows, comparison_rows, reference_rows, subject_tables = [], [], [], []
-    ensemble_frames, member_frames, missing_rows, selection_rows, gap_rows = [], [], [], [], []
+    overall_rows, reference_rows, subject_tables = [], [], []
+    final_frames, missing_rows, selection_rows, gap_rows = [], [], [], []
     for spec in window_specs:
         for dataset_key in dataset_keys:
             dataset_label = DATASET_CONFIGS[dataset_key]["label"]
@@ -4765,7 +4648,7 @@ def summarize_results(
                 print(f"{dataset_label}: not summarized ({exc})")
                 continue
             subjects = selected_subjects(args, subject_data)
-            final_paths, member_paths_done, final_subjects = [], [], []
+            final_paths, final_subjects = [], []
             curves: Dict[int, List[pd.DataFrame]] = {}
             for subject in subjects:
                 found = stored_selection(results_root, variants, spec, dataset_key, subject)
@@ -4775,10 +4658,6 @@ def summarize_results(
                     continue
                 record, chosen = found
                 root = condition_root(results_root, chosen.name, spec, dataset_key)
-                done = [
-                    m for m in range(args.members)
-                    if member_done(root, chosen, subject, m, epoch_limit(args, chosen))
-                ]
                 selection_row = {
                     "Dataset": dataset_label,
                     "Window_Config": spec.name,
@@ -4790,43 +4669,37 @@ def summarize_results(
                     selection_row[f"Val_Loss_wd{row['Weight_Decay']:g}"] = row["Best_Val_Loss"]
                     selection_row[f"Best_Epoch_wd{row['Weight_Decay']:g}"] = row["Best_Epoch"]
                 selection_rows.append(selection_row)
-                if len(done) < args.members:
+                # Final version: the final model is m0 of the selected weight decay (single model).
+                member = SELECTION_MEMBER
+                if not member_done(root, chosen, subject, member, epoch_limit(args, chosen)):
                     missing_rows.append({"Dataset": dataset_label, "Window_Config": spec.name,
-                                         "Subject": subject, "Missing": f"members {len(done)}/{args.members}"})
+                                         "Subject": subject, "Missing": f"final model m{member}"})
                     continue
-                evaluate_ensemble(args, results_root, chosen, spec, dataset_key, subject_data, subject)
-                final_paths.append(ensemble_paths(root, subject)[1])
+                summary_path, window_path, _ = member_paths(root, subject, member)
+                final_paths.append(window_path)
                 final_subjects.append(subject)
-                for member in range(args.members):
-                    summary_path, window_path, _ = member_paths(root, subject, member)
-                    member_paths_done.append(window_path)
-                    summary = read_json(summary_path) or {}
-                    gap_rows.append({
-                        "Dataset": dataset_label, "Window_Config": spec.name, "Subject": subject,
-                        "Member": member, "Weight_Decay": chosen.options.weight_decay,
-                        "Best_Epoch": summary.get("Best_Epoch"), "History_Epochs": summary.get("History_Epochs"),
-                        "Best_Val_Loss": summary.get("Best_Val_Loss"),
-                        "Generalization_Gap_At_Best": summary.get("Generalization_Gap_At_Best"),
-                        "Train_Windows": summary.get("Train_Windows"), "Val_Windows": summary.get("Val_Windows"),
-                    })
-                    curve_path = root / "Members" / f"m{member}" / "Learning_Curves" / f"{safe_tag(subject)}_Learning_Curve.csv"
-                    if curve_path.exists():
-                        curves.setdefault(member, []).append(pd.read_csv(curve_path, encoding="utf-8-sig"))
+                summary = read_json(summary_path) or {}
+                gap_rows.append({
+                    "Dataset": dataset_label, "Window_Config": spec.name, "Subject": subject,
+                    "Member": member, "Weight_Decay": chosen.options.weight_decay,
+                    "Best_Epoch": summary.get("Best_Epoch"), "History_Epochs": summary.get("History_Epochs"),
+                    "Best_Val_Loss": summary.get("Best_Val_Loss"),
+                    "Generalization_Gap_At_Best": summary.get("Generalization_Gap_At_Best"),
+                    "Train_Windows": summary.get("Train_Windows"), "Val_Windows": summary.get("Val_Windows"),
+                })
+                curve_path = root / "Members" / f"m{member}" / "Learning_Curves" / f"{safe_tag(subject)}_Learning_Curve.csv"
+                if curve_path.exists():
+                    curves.setdefault(member, []).append(pd.read_csv(curve_path, encoding="utf-8-sig"))
             del subject_data
             release_memory()
 
             rows: List[Tuple[str, str, pd.DataFrame]] = []
             final = scored_minutes(read_minutes(final_paths))
-            members = scored_minutes(read_minutes(member_paths_done))
             if not final.empty:
                 final["Window_Config"] = spec.name
-                ensemble_frames.append(final)
-                rows.append((f"Final: subject-wise validation, selected weight decay (ensemble of {args.members})",
-                             "final", final))
-            if not members.empty:
-                members["Window_Config"] = spec.name
-                member_frames.append(members)
-                rows.append(("w/o ensemble (single models of the final model)", "no_ensemble", members))
+                final_frames.append(final)
+                rows.append((f"Final: subject-wise validation, selected weight decay (single model m{SELECTION_MEMBER}, "
+                             "no ensemble)", "final", final))
             for variant in variants:
                 root = condition_root(results_root, variant.name, spec, dataset_key)
                 paths = [
@@ -4841,13 +4714,14 @@ def summarize_results(
             reference = pd.DataFrame()
             if reference_root is not None and final_subjects:
                 ref_root = condition_root(reference_root, "full", spec, dataset_key)
-                ref_paths = [ensemble_paths(ref_root, subject)[1] for subject in final_subjects]
+                # Final version: 261007 single model m0 (no ensemble).
+                ref_paths = [member_paths(ref_root, subject, SELECTION_MEMBER)[1] for subject in final_subjects]
                 reference = scored_minutes(read_minutes(ref_paths))
                 if not reference.empty:
-                    rows.append(("261007 full model (temporal validation, weight decay 5e-5, ensemble of 3)",
-                                 "reference_261007", reference))
+                    rows.append((f"261007 full model m{SELECTION_MEMBER} (temporal validation, weight decay 5e-5, "
+                                 "single model)", "reference_261007", reference))
             for label, row_name, minutes in rows:
-                metrics = member_average_metrics(minutes) if row_name == "no_ensemble" else fft_davies_metrics(minutes)
+                metrics = fft_davies_metrics(minutes)
                 overall_rows.append({"Dataset": dataset_label, "Window_Config": spec.name, "Row": row_name,
                                      "Model": label, **metrics})
             if not final.empty:
@@ -4856,22 +4730,17 @@ def summarize_results(
                     table.insert(0, "Window_Config", spec.name)
                     table.insert(0, "Dataset", dataset_label)
                     subject_tables.append(table)
-                if not members.empty:
-                    result = paired_comparison(final, members)
-                    result.update({"Dataset": dataset_label, "Window_Config": spec.name,
-                                   "Comparison": "Final ensemble vs its single models"})
-                    comparison_rows.append(result)
                 if not reference.empty:
                     result = paired_comparison(final, reference)
                     result.update({"Dataset": dataset_label, "Window_Config": spec.name,
-                                   "Comparison": "Final ensemble vs 261007 full ensemble"})
+                                   "Comparison": f"Final model vs 261007 full model m{SELECTION_MEMBER} (single models)"})
                     reference_rows.append(result)
                 save_summary_figures(summary_root, dataset_label, spec,
                                      [(label, minutes) for label, _, minutes in rows])
             if curves:
                 learning_curve_figure(
                     figure_root / f"{dataset_label}_{spec.name}_learning_curves.png",
-                    f"{dataset_label}, {spec.label}: learning curves of the final model "
+                    f"{dataset_label}, {spec.label}: learning curves of the final model m{SELECTION_MEMBER} "
                     "(selected weight decay, subject-wise validation)",
                     curves,
                     max(int(frame["Epoch"].max()) for frames in curves.values() for frame in frames),
@@ -4885,7 +4754,6 @@ def summarize_results(
 
     overall = pd.DataFrame(overall_rows)
     mean_sd = mean_sd_table(overall) if not overall.empty else pd.DataFrame()
-    comparison = ordered(pd.DataFrame(comparison_rows), ["Dataset", "Window_Config", "Comparison"])
     reference_table = ordered(pd.DataFrame(reference_rows), ["Dataset", "Window_Config", "Comparison"])
     selection = pd.DataFrame(selection_rows)
     selection_counts = (
@@ -4895,36 +4763,32 @@ def summarize_results(
     )
     gaps = pd.DataFrame(gap_rows)
     per_subject = pd.concat(subject_tables, ignore_index=True) if subject_tables else pd.DataFrame()
-    ensemble_all = pd.concat(ensemble_frames, ignore_index=True) if ensemble_frames else pd.DataFrame()
-    member_all = pd.concat(member_frames, ignore_index=True) if member_frames else pd.DataFrame()
+    final_all = pd.concat(final_frames, ignore_index=True) if final_frames else pd.DataFrame()
     missing = pd.DataFrame(missing_rows)
     tables = {
         "fft_davies_overall": overall,
         "fft_davies_overall_mean_sd": mean_sd,
-        "ablation_comparison": comparison,
         "reference_comparison": reference_table,
         "weight_decay_selection": selection,
         "weight_decay_selection_counts": selection_counts,
         "training_gap": gaps,
         "per_subject_fft": per_subject,
-        "minutes_ensemble": ensemble_all,
-        "minutes_single_models": member_all,
+        "minutes_final": final_all,
         "incomplete_folds": missing,
     }
     for name, frame in tables.items():
         frame.to_csv(summary_root / f"{name}.csv", index=False, encoding="utf-8-sig")
     excel_path = write_results_excel(
-        summary_root / "261013_RRWaveNet_Adult_SubjectVal_WD_results.xlsx",
+        summary_root / "261013_RRWaveNet_Final_results.xlsx",
         {
             "Overall_mean_SD": mean_sd,
             "Overall_FFT_Davies": overall,
-            "Ensemble_comparison": comparison,
             "vs_261007": reference_table,
             "WD_selection": selection,
             "WD_selection_counts": selection_counts,
             "Training_gap": gaps,
             "Per_subject": per_subject,
-            "Minutes_ensemble": ensemble_all,
+            "Minutes_final": final_all,
             "Incomplete_folds": missing,
         },
     )
@@ -4942,12 +4806,10 @@ def summarize_results(
         for dataset, frame in selection_counts.groupby("Dataset", sort=False):
             print("  " + dataset + ": " + ", ".join(
                 f"{row['Selected_Weight_Decay']:g} in {row['N_Folds']} folds" for _, row in frame.iterrows()))
-    for title, table in (("Final ensemble vs its single models", comparison),
-                         ("Final ensemble vs 261007 full ensemble", reference_table)):
-        if table.empty:
-            continue
-        print(f"\n{title} (per-subject MAE, mean ± SD; Wilcoxon):")
-        for _, row in table.iterrows():
+    if not reference_table.empty:
+        print(f"\nFinal model vs 261007 full model m{SELECTION_MEMBER} (single models) "
+              "(per-subject MAE, mean ± SD; Wilcoxon):")
+        for _, row in reference_table.iterrows():
             print(f"  {row['Dataset']:<8s} final {mean_sd_text(row['Subject_MAE_Final'], row['Subject_MAE_Final_SD'])}"
                   f" vs {mean_sd_text(row['Subject_MAE_Other'], row['Subject_MAE_Other_SD'])}, diff (other - final) "
                   f"{mean_sd_text(row['Subject_MAE_Diff_Other_minus_Final'], row['Subject_MAE_Diff_SD'])}; final "
@@ -4980,8 +4842,6 @@ def run_experiment(args: argparse.Namespace) -> None:
     global VARIANTS, VAL_SUBJECT_RATIO
     VARIANTS = build_variants(args.weight_decays)
     VAL_SUBJECT_RATIO = float(args.val_subject_ratio)
-    if not 0 <= SELECTION_MEMBER < args.members:
-        raise ValueError("--members must include the selection member m0")
     results_root = Path(args.results_root).resolve()
     results_root.mkdir(parents=True, exist_ok=True)
     DATASET_CONFIGS["capnobase"]["use_artifact_labels"] = args.capnobase_artifacts
@@ -5013,7 +4873,9 @@ def run_experiment(args: argparse.Namespace) -> None:
     dataset_keys = [key for key in DATASET_ORDER if key in args.datasets]
     shard_index, shard_count = parse_shard(args.shard)
     manifest = build_manifest(args, results_root, device, variants, window_specs, dataset_keys)
-    manifest_name = "run_manifest.json" if shard_count == 1 else f"run_manifest_shard{shard_index}.json"
+    # Final version: its own name, so the 261013 run_manifest.json is kept.
+    manifest_name = ("run_manifest_Final.json" if shard_count == 1
+                     else f"run_manifest_Final_shard{shard_index}.json")
     (results_root / manifest_name).write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False, default=_json_default),
         encoding="utf-8",
@@ -5026,7 +4888,8 @@ def run_experiment(args: argparse.Namespace) -> None:
     print(
         f"Subject-wise validation ({VAL_SUBJECT_RATIO:.0%} of the training subjects); weight decay "
         f"candidates {', '.join(f'{v.options.weight_decay:g}' for v in variants)} (selected per fold "
-        f"by the validation loss of m{SELECTION_MEMBER}); ensemble of {args.members}; device={device}"
+        f"by the validation loss of m{SELECTION_MEMBER}); final model: m{SELECTION_MEMBER} of the selected "
+        f"weight decay (single model, no ensemble); device={device}"
     )
 
     if args.dry_run:
@@ -5072,8 +4935,8 @@ def run_experiment(args: argparse.Namespace) -> None:
                         subject_data,
                     )
                 subjects = selected_subjects(args, subject_data)
-                # Whole folds are the jobs: the members m1.. of a fold need the
-                # weight decay chosen from its m0 candidates.
+                # Whole folds are the jobs: m0 of every weight decay candidate,
+                # then the choice (final version: no members m1.., no ensemble).
                 jobs = list(subjects)
                 if args.resume:
                     jobs = [
@@ -5159,12 +5022,6 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default=REFERENCE_261007_ROOT,
         help="261007 results root for the paired comparison (skipped when not found).",
     )
-    parser.add_argument(
-        "--members",
-        type=int,
-        default=ENSEMBLE_MEMBERS,
-        help="Models per fold in the ensemble (default %(default)s).",
-    )
     parser.add_argument("--min-epochs", type=int, default=MIN_EPOCHS)
     parser.add_argument("--patience", type=int, default=PATIENCE)
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE)
@@ -5198,15 +5055,15 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         dest="resume",
         action="store_true",
         help=(
-            "Reuse members whose summary, minutes and predictions already exist "
-            "and continue interrupted members from their last epoch (final version: the default)."
+            "Reuse models (m0) whose summary, minutes and predictions already exist "
+            "and continue interrupted ones from their last epoch (final version: the default)."
         ),
     )
     parser.add_argument(
         "--no-resume",
         dest="resume",
         action="store_false",
-        help="Train every member again (stored results are overwritten).",
+        help="Train every m0 again (stored results are overwritten).",
     )
     parser.add_argument(
         "--shard",
@@ -5216,7 +5073,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--summary-only",
         action="store_true",
-        help="Do not train; score the ensembles and write the summary.",
+        help="Do not train; score the final models (m0 of the selected weight decay) and write the summary.",
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--capnobase-path", type=Path, default=None)
