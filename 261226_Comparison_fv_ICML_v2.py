@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-r"""261226_Comparison_fv_ICML_v2: 261226_Comparison_ICML_v1 with the proposed model's results of the final RRWaveNet
-code (261013_RRWaveNet_Final.py) on every dataset - the proposed model (RRWaveNet, single model), the Deep
-Corr-Encoder and RespDiff compared on STEAM2 (In-House), BIDMC and CapnoBase - respiratory rate error (MAE), waveform agreement (PCC), training time,
+r"""261226_Comparison_fv_ICML_v2: the comparison of 261226_Comparison_ICML_v1 with the proposed model's results of
+261226_RRWaveNet_revised_ICML_fv - the proposed model (RRWaveNet), the Deep Corr-Encoder and RespDiff compared
+on STEAM2 (In-House), BIDMC and CapnoBase - respiratory rate error (MAE), waveform agreement (PCC), training time,
 inference time, FLOPs and parameters - with bar graphs in the style of the results slide. Nothing is trained.
 
 Models and what is read (D:\PPG2RSP_RRWaveNet_Inspired)
-  Proposed            RRWaveNet, single model (no ensemble): member m0 of every LOSOCV fold (PROPOSED_SOURCES), every
-                      dataset from the results folder of the final code, 261013_RRWavNet_STEAM_BIDMC_v1
-                      (261013_RRWaveNet_Final.py: subject-wise validation, m0 of the weight decay chosen in
-                      WD_Selection): BIDMC and STEAM2 the same folds as in v1, CapnoBase trained by the final code
-                      (v1: CapnoBase from 261007, temporal validation)
+  Proposed            RRWaveNet, 261226_RRWaveNet_revised_ICML_fv.py on every dataset (PROPOSED_SOURCES): its results
+                      folder 261226_RRWaveNet_revised_ICML_fv, the one model (m0) of every LOSOCV fold, trained once
+                      with the fixed weight decay (the full_wd{wd} folder of the value in its run_manifest.json /
+                      Weight_Decay_Check, or the only such folder with results), one processing for every dataset,
+                      the removed subjects not trained; no ensemble, no weight decay selection
                       Members\m0\Predictions\{subject}_test_outputs.npz (its 10 s test windows at 64 Hz: output and the
                       target of the run), the member summary (Elapsed_Sec) and the stored model (Members\m0\Models\
                       {subject}_best.pth)
@@ -40,8 +40,8 @@ Models and what is read (D:\PPG2RSP_RRWaveNet_Inspired)
   Subject MAE / PCC = mean over the subject's windows; dataset: mean +- SD over its subjects; grand average: the
   subjects of every dataset pooled.
 3-4. Training time per fold (min) and inference time per minute of PPG (ms)
-  Training: the time every run recorded for one LOSOCV fold - Proposed: Elapsed_Sec of m0 (its training loop and its
-  test prediction and scoring); Deep Corr-Encoder: Elapsed_Sec_From_Subject_Start (validation split, training up to
+  Training: the time every run recorded for one LOSOCV fold - Proposed: Elapsed_Sec of m0, the one model of the fold
+  (its training loop and its test prediction and scoring); Deep Corr-Encoder: Elapsed_Sec_From_Subject_Start (validation split, training up to
   200 epochs with early stopping, learning curve, test prediction and scoring); RespDiff: Training_Seconds (the sum
   of its 400 epoch times).
   Inference: the model on every test window of the held-out subject; per minute of PPG = time per window x windows per
@@ -121,21 +121,20 @@ from scipy.signal import detrend
 from scipy.stats import friedmanchisquare, wilcoxon
 
 # ===========================================================================
-# Version settings (this file differs from 261226_Comparison_ICML_v1 only here and in the description)
+# Version settings (this file differs from 261226_Comparison_ICML_v1 here, in proposed_folds and in the description)
 # ===========================================================================
 
 NAME = "261226_Comparison_fv_ICML_v2"
 WORKSPACE = Path(r"D:\PPG2RSP_RRWaveNet_Inspired")
 V1_ROOT = WORKSPACE / "261226_Comparison_ICML_v1"  # the results of 261226_Comparison_ICML_v1
 OUTPUT_ROOT = V1_ROOT / NAME  # inside them
-# Proposed (RRWaveNet, single model m0): per dataset the run, its results folder and its code. "selected": the m0 of
-# the weight decay chosen in WD_Selection (261013); otherwise the m0 of "variant".
-FINAL_RUN = {"run": "261013", "root": WORKSPACE / "261013_RRWavNet_STEAM_BIDMC_v1",
-             "script": "261013_RRWaveNet_Final.py", "selected": True, "variant": ""}
-PROPOSED_SOURCES = {"CapnoBase": dict(FINAL_RUN), "BIDMC": dict(FINAL_RUN), "STEAM2": dict(FINAL_RUN)}
-PROPOSED_NOTE = ("RRWaveNet single model m0 of the weight decay chosen per fold (subject-wise validation), every "
-                 "dataset from the results of 261013_RRWaveNet_Final.py (BIDMC and STEAM2 as in v1; CapnoBase trained "
-                 "by the final code)")
+# Proposed (RRWaveNet): per dataset the run, its results folder and its code. "fixed": the one model (m0) of every
+# fold with the fixed weight decay of 261226_RRWaveNet_revised_ICML_fv (its full_wd{wd} folder).
+REVISED_RUN = {"run": "261226", "root": WORKSPACE / "261226_RRWaveNet_revised_ICML_fv",
+               "script": "261226_RRWaveNet_revised_ICML_fv.py", "selected": False, "fixed": True, "variant": ""}
+PROPOSED_SOURCES = {"CapnoBase": dict(REVISED_RUN), "BIDMC": dict(REVISED_RUN), "STEAM2": dict(REVISED_RUN)}
+PROPOSED_NOTE = ("RRWaveNet of 261226_RRWaveNet_revised_ICML_fv: one model per fold trained once with the fixed weight "
+                 "decay, one processing for every dataset, the removed subjects not trained, no ensemble")
 # Further folders whose kept Deep Corr-Encoder outputs and inference times are reused: the v1 results
 REUSE_ROOTS: Tuple[Path, ...] = (V1_ROOT,)
 
@@ -558,13 +557,40 @@ def proposed_module(args, dataset: str):
     return mod, spec, script
 
 
+def proposed_fixed_variant(root: Path, mod, spec, key: str) -> Tuple[str, str]:
+    """The folder (full_wd{wd}) of the fixed weight decay of a 261226_RRWaveNet_revised_ICML_fv run: the value in its
+    run_manifest.json, else in its Weight_Decay_Check, when that folder has fold results; else the only full_wd*
+    folder with fold results. Returns (variant, "") or ("", the reason)."""
+    found = sorted(p.name for p in root.glob("full_wd*")
+                   if (mod.condition_root(root, p.name, spec, key) / "Fold_Summaries").is_dir())
+    manifest = read_json(root / "run_manifest.json") or {}
+    choice = read_json(mod.weight_decay_check_paths(root)[0]) or {}
+    for value in ((manifest.get("weight_decay") or {}).get("value"), choice.get("Weight_Decay")):
+        if finite(value) and mod.variant_name(float(value)) in found:
+            return mod.variant_name(float(value)), ""
+    if len(found) == 1:
+        return found[0], ""
+    return "", (f"no fold results of the fixed weight decay in {root}" if not found
+                else f"several weight decay folders with results ({', '.join(found)}) and no recorded value")
+
+
 def proposed_folds(args, dataset: str, skipped: List[dict]) -> Dict[str, dict]:
-    """Every fold: m0 (of the chosen weight decay with "selected"): its recorded time, test outputs and model."""
+    """Every fold: m0 (the one model of the fold with "fixed"; of the chosen weight decay with "selected"): its
+    recorded time, test outputs and model."""
     source = PROPOSED_SOURCES[dataset]
     root = proposed_root(args, dataset)
     mod, spec, script = proposed_module(args, dataset)
     key = KEYS[dataset]
-    if source["selected"]:
+    fixed_variant = ""
+    if source.get("fixed"):
+        fixed_variant, reason = proposed_fixed_variant(root, mod, spec, key)
+        if not fixed_variant:
+            skipped.append({"Dataset": dataset, "Model": PROPOSED, "Subject": "", "Reason": reason})
+            print(f"Proposed {dataset}: 0 folds ({reason})", flush=True)
+            return {}
+        summaries = mod.condition_root(root, fixed_variant, spec, key) / "Fold_Summaries"
+        tags = sorted(p.name[: -len("_m0_summary.json")] for p in summaries.glob("*_m0_summary.json"))
+    elif source["selected"]:
         selections = mod.selection_path(root, spec, key, "x").parent
         tags = sorted(p.name[: -len("_selection.json")] for p in selections.glob("*_selection.json"))
     else:
@@ -572,7 +598,7 @@ def proposed_folds(args, dataset: str, skipped: List[dict]) -> Dict[str, dict]:
         tags = sorted(p.name[: -len("_m0_summary.json")] for p in summaries.glob("*_m0_summary.json"))
     folds = {}
     for tag in tags:
-        variant = source["variant"]
+        variant = fixed_variant or source["variant"]
         if source["selected"]:
             variant = (read_json(mod.selection_path(root, spec, key, tag)) or {}).get("Selected_Variant")
             if not variant:
@@ -594,7 +620,8 @@ def proposed_folds(args, dataset: str, skipped: List[dict]) -> Dict[str, dict]:
             "Train_Windows": float(summary["Train_Windows"]) if finite(summary.get("Train_Windows")) else float("nan"),
             "Val_Windows": float(summary["Val_Windows"]) if finite(summary.get("Val_Windows")) else 0.0,
             "Source": f"{root} ({script.name}, {variant} m0)"}
-    print(f"Proposed {dataset}: {len(folds)} folds (m0; {root})", flush=True)
+    print(f"Proposed {dataset}: {len(folds)} folds (m0{', ' + fixed_variant if fixed_variant else ''}; {root})",
+          flush=True)
     return folds
 
 
