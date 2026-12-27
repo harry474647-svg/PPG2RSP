@@ -7,8 +7,10 @@ v3 (differences from 261226_RRWaveNet_revised_ICML_fv, nothing else changes)
   them; their removed subjects stay as in that code);
 * all 44 STEAM2 subjects: no STEAM2 subject is removed (that code removed 12_YJJ, 22_LMS, 26_CKK), so every
   STEAM2 subject is a test subject once and a training or validation subject in the other folds;
-* results folder of the same name as this code: D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv_v3
-  (CODE_VERSION of v3);
+* results: a new subfolder of the same name as this code inside the results folder of
+  261226_RRWaveNet_revised_ICML_fv, D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\
+  261226_RRWaveNet_revised_ICML_fv_v3 (CODE_VERSION of v3); nothing else in that folder is read, moved or
+  changed (its fresh-training step only looks inside the subfolder);
 * the same network, weight decay (0.1, fixed), one model per fold, processing (that of the earlier CapnoBase
   results, capnography_wide_rr), training, seeds and evaluation.
 The text below is that of 261226_RRWaveNet_revised_ICML_fv.
@@ -47,7 +49,8 @@ ensemble) with only these changes:
    when the data are read, so they are never a test, training or validation subject.
 4. File name: 261226_RRWaveNet_revised_ICML_fv.
 5. Every result (models, predictions, fold summaries, data quality, summary, run manifest, loading checks) is
-   written under PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv_v3, the folder of
+   written under PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\
+   261226_RRWaveNet_revised_ICML_fv_v3 (v3: a subfolder of the revised results), the folder of
    the same name as this code.
 6. Fresh training: results of an earlier version of this code in that folder (no code_version.json of this
    version) are moved to Replaced_<date_time> in it before training, so every fold is trained anew (none is
@@ -182,7 +185,8 @@ Summary
 WD_check (workbook): the check of the 261013 results that fixed the weight
 decay at 0.1 (WEIGHT_DECAY_CHECK).
 
-Outputs (v3: PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv_v3)
+Outputs (v3: PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\
+         261226_RRWaveNet_revised_ICML_fv_v3)
   full_wd{wd}\01_w10s_nonoverlap\{dataset}\Members\m0\   models, learning
       curves, training audits and test predictions
   full_wd{wd}\01_w10s_nonoverlap\{dataset}\Fold_Summaries\   per fold
@@ -250,7 +254,10 @@ from torch.utils.data import DataLoader, Dataset
 # Revised version: every result in the folder of the same name as this code.
 NAME = "261226_RRWaveNet_revised_ICML_fv_v3"
 WORKSPACE = Path(r"D:\PPG2RSP_RRWaveNet_Inspired")
-PROJECT_ROOT = WORKSPACE / NAME
+# v3: a subfolder (of the same name as this code) of the results folder of 261226_RRWaveNet_revised_ICML_fv;
+# the other results there are left as they are.
+PARENT_ROOT = WORKSPACE / "261226_RRWaveNet_revised_ICML_fv"
+PROJECT_ROOT = PARENT_ROOT / NAME
 # Every result of this script is written under PROJECT_ROOT.
 DEFAULT_RESULTS_ROOT = PROJECT_ROOT
 # Results of 261007_RRWaveNet_Ensemble_NoEvent (temporal validation, weight
