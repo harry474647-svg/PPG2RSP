@@ -11,8 +11,13 @@ v3 (differences from 261226_RRWaveNet_revised_ICML_fv, nothing else changes)
   261226_RRWaveNet_revised_ICML_fv, D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\
   261226_RRWaveNet_revised_ICML_fv_v3 (CODE_VERSION of v3); nothing else in that folder is read, moved or
   changed (its fresh-training step only looks inside the subfolder);
-* the same network, weight decay (0.1, fixed), one model per fold, processing (that of the earlier CapnoBase
-  results, capnography_wide_rr), training, seeds and evaluation.
+* STEAM2 processing: that of the 261013 STEAM2 results (the best STEAM2 results; profile adult_belt_as_recorded,
+  as in 261013_RRWaveNet_Adult_SubjectVal_WD): respiratory band 0.1-0.5 Hz, breathing rates 6-30 breaths/min,
+  the belt reference with the polarity it was recorded with, no lag search, FFT resampling, PPG beats 40-180 bpm,
+  no f/2, f/3 check. CapnoBase and BIDMC, when selected with --datasets, keep the processing of the earlier
+  CapnoBase results (capnography_wide_rr). With all 44 subjects, the same validation subjects and the m0 seed,
+  the STEAM2 training of a fold is that of m0 with weight decay 0.1 in 261013;
+* the same network, weight decay (0.1, fixed), one model per fold, training, seeds and evaluation.
 The text below is that of 261226_RRWaveNet_revised_ICML_fv.
 
 261226_RRWaveNet_revised_ICML_fv: RRWaveNet for the ICML comparison - one model per LOSOCV fold with a fixed
@@ -308,8 +313,8 @@ DATASET_CONFIGS = {
         # EEGLAB sessions (EEG.data, EEG.srate = 200 Hz, one channel labelled
         # PPG or RSP); default_fs is used only when a file has no srate.
         "default_fs": 200,
-        # Revised version: the processing of the earlier CapnoBase results (261013: adult_belt_as_recorded).
-        "profile": "capnography_wide_rr",
+        # v3: the processing of the 261013 STEAM2 results (261226_RRWaveNet_revised_ICML_fv: capnography_wide_rr).
+        "profile": "adult_belt_as_recorded",
     },
 }
 
@@ -384,8 +389,8 @@ WEIGHT_DECAY_CHECK = (
 )
 # Revised version: the version of the results in PROJECT_ROOT (code_version.json); results of another version are
 # moved aside before training (fresh training).
-CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv_v3, STEAM2 with all 44 subjects, weight decay 0.1 fixed, CapnoBase "
-                "processing (capnography_wide_rr) (2026-12-27)")
+CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv_v3, STEAM2 with all 44 subjects, weight decay 0.1 fixed, STEAM2 "
+                "processing of 261013 (adult_belt_as_recorded) (2026-12-27)")
 # The one model of a fold (m0; its seed is that of 261013's m0).
 SELECTION_MEMBER = 0
 LOSS_WEIGHTS = (0.45, 0.45, 0.10)
@@ -4319,7 +4324,8 @@ def build_manifest(
             "subjects_excluded": "the removed subjects (subjects_removed) are not read at all",
             "smart_fusion": "not used",
         },
-        "processing": "the processing of the earlier CapnoBase results for every dataset (capnography_wide_rr)",
+        "processing": ("v3: STEAM2 that of the 261013 STEAM2 results (adult_belt_as_recorded); CapnoBase and BIDMC "
+                       "that of the earlier CapnoBase results (capnography_wide_rr)"),
         "analysis_profiles": {
             DATASET_CONFIGS[key]["label"]: {
                 "profile": DATASET_CONFIGS[key]["profile"],
@@ -4920,7 +4926,8 @@ def run_experiment(args: argparse.Namespace) -> None:
     print(
         f"Subject-wise validation ({VAL_SUBJECT_RATIO:.0%} of the training subjects); weight decay "
         f"{weight_decay:g} fixed ({weight_decay_record.get('Source', '')}); one model per fold (no ensemble); "
-        f"CapnoBase processing (capnography_wide_rr) for every dataset; device={device}"
+        f"processing: STEAM2 adult_belt_as_recorded (261013 STEAM2), CapnoBase / BIDMC capnography_wide_rr; "
+        f"device={device}"
     )
 
     if not args.summary_only:
