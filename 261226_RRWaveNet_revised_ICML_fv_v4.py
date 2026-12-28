@@ -14,14 +14,20 @@ v4 (differences from 261226_RRWaveNet_revised_ICML_fv_v3, nothing else changes)
   - one model per fold (m0, the seed of m0 in 261007 and 261013), no ensemble (261007: three members);
 * processing of 261007 for every dataset: BIDMC and STEAM2 adult_fixed_band (0.1-0.5 Hz, 6-30 breaths/min, the
   sign of the reference from its zero-lag correlation with the PPG, no lag search); CapnoBase capnography_wide_rr
-  (as 261007: expert breath and artifact labels, label-phase target). v3: STEAM2 adult_belt_as_recorded, BIDMC
+  (the profile of 261007, without the expert breath labels - see below). v3: STEAM2 adult_belt_as_recorded, BIDMC
   capnography_wide_rr. The files are read as in v3 (the STEAM2 reader of 261013: EEGLAB channel labels and
   sampling rates, sessions split at boundary events);
+* CapnoBase without the expert breath labels (261007 used them for the target, the ground truth and the
+  reference validity): the waveform target is the CO2 reference itself (delay-aligned to the PPG by the profile),
+  the training windows and the scored minutes need the RRest reference quality as BIDMC and STEAM2 (count-orig
+  and FFT rate within 2 breaths/min, at least 75% of the breathing time in clean cycles, rate within 3-60
+  breaths/min); the expert artifact labels are still used (PPG artifacts unusable input, CO2 artifacts
+  invalidate the reference);
 * rate error from FFT rates only: in every scored minute the ground truth is the FFT rate of the reference (its
   largest FFT peak within the band of the profile; capnography_wide_rr with the f/2, f/3 check), the prediction
   the FFT rate of the predicted waveform (as before); AE = |predicted FFT rate - reference FFT rate| (v3: the
-  number of breaths in the minute, expert labels for CapnoBase). The scored minutes are the same (reference
-  validity unchanged); GT_Breath_Count stays in the minute tables for information only;
+  number of breaths in the minute, expert labels for CapnoBase). The reference validity of BIDMC and STEAM2 is
+  unchanged; GT_Breath_Count stays in the minute tables for information only;
 * subjects: the MAE issue subjects are left out when the data are read, so they are never a test, training or
   validation subject (EXCLUDED_SUBJECTS): STEAM2 12_YJJ, 22_LMS, 26_CKK; BIDMC 27; CapnoBase 0115 (v3: every
   STEAM2 subject used);
@@ -30,12 +36,13 @@ v4 (differences from 261226_RRWaveNet_revised_ICML_fv_v3, nothing else changes)
   (CODE_VERSION of this version); results of another version there - also the Processing_v3 and
   Processing_261007 folders of the earlier v4 - are moved to Replaced_<date_time> before training; nothing
   outside the v4 folder is moved or changed (the 261007 results are only read for the comparison);
-* summary: every dataset is compared with the 261007 full model m0 when its results are found (scored the same
-  way, FFT rates); no WD_check sheet (the weight decay is the value of 261007, not chosen from results).
+* summary: every dataset is compared with the 261007 full model m0 when its results are found (FFT rates on its
+  own valid minutes; CapnoBase: those of its expert labels); no WD_check sheet (the weight decay is the value of
+  261007, not chosen from results).
 The same network (9,377 parameters), input, loss, learning rate schedule, epochs, jitter and inference as v3.
 The text below is that of v3 (where it speaks of subject-wise validation, the weight decay 0.1, the v3 processing,
-breath counts as ground truth, STEAM2 only or all 44 STEAM2 subjects: not in this version; Outputs and Run are
-those of this version).
+breath counts or CapnoBase expert breath labels as ground truth, STEAM2 only or all 44 STEAM2 subjects: not in
+this version; Outputs and Run are those of this version).
 
 261226_RRWaveNet_revised_ICML_fv_v3: 261226_RRWaveNet_revised_ICML_fv for STEAM2 only, with all 44 STEAM2
 subjects (no STEAM2 subject removed); everything else is that code, unchanged.
@@ -333,7 +340,9 @@ DATASET_CONFIGS = {
         "profile": "capnography_wide_rr",
         # Expert CO2 breath annotations ({case}_8min_labels.csv) are the
         # ground truth when present; detection is the fallback.
-        "expert_breath_labels": True,
+        # v4: the expert breath labels are not used (no label-phase target, no label ground truth or validity);
+        # the target is the CO2 reference and the RRest rule decides its quality, as for BIDMC and STEAM2.
+        "expert_breath_labels": False,
         # Expert artifact spans: PPG artifacts are unusable input samples,
         # CO2 artifacts invalidate the reference (training windows and
         # scored minutes that overlap them are excluded).
@@ -413,7 +422,8 @@ FIXED_WEIGHT_DECAY = WEIGHT_DECAY_261007
 # moved aside before training (fresh training).
 CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv_v4, training settings and processing of 261007 only (temporal "
                 "validation, weight decay 5e-5 on every parameter, adult_fixed_band for BIDMC and STEAM2), MAE "
-                "issue subjects removed, MAE from FFT rates (2026-12-28)")
+                "issue subjects removed, CapnoBase without expert breath labels, MAE from FFT rates "
+                "(2026-12-28)")
 # The one model of a fold (m0; its seed is that of 261013's m0).
 SELECTION_MEMBER = 0
 LOSS_WEIGHTS = (0.45, 0.45, 0.10)
@@ -2422,12 +2432,16 @@ def load_capnobase_subjects(spec: WindowSpec) -> Dict[str, dict]:
             print(f"[CapnoBase {case_id}] removed subject, left out")
             continue
         try:
+            # v4: the labels file is read for its artifact spans; its breath labels are dropped when
+            # expert_breath_labels is off (the artifact spans and the breaths share one file).
             case = read_capnobase_case(
                 csv_dir,
                 case_id,
                 cfg["default_fs"],
-                read_labels=bool(cfg.get("expert_breath_labels")),
+                read_labels=bool(cfg.get("expert_breath_labels") or cfg.get("use_artifact_labels")),
             )
+            if not cfg.get("expert_breath_labels"):
+                case["breaths"] = None
             for message in case["warnings"]:
                 print(f"[CapnoBase {case_id}] {message}")
             artifacts = (
@@ -4346,7 +4360,8 @@ def build_manifest(
             "smart_fusion": "not used",
         },
         "processing": ("v4: that of 261007 - BIDMC and STEAM2 adult_fixed_band (0.1-0.5 Hz, reference sign from the "
-                       "zero-lag correlation with the PPG), CapnoBase capnography_wide_rr"),
+                       "zero-lag correlation with the PPG), CapnoBase capnography_wide_rr without the expert breath "
+                       "labels (CO2 reference as target, RRest reference quality)"),
         "analysis_profiles": {
             DATASET_CONFIGS[key]["label"]: {
                 "profile": DATASET_CONFIGS[key]["profile"],
