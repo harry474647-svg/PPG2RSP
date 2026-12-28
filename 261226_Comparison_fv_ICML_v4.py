@@ -5,10 +5,13 @@ three models (RRWaveNet, Deep Corr-Encoder, RespDiff). Nothing is trained.
 
 v4 (differences from 261226_Comparison_fv_ICML_v3, nothing else changes)
 -----------------------------------------------------------------------
-* proposed model: 261226_RRWaveNet_revised_ICML_fv_v4 for CapnoBase, BIDMC and STEAM2 (training settings and
-  processing of 261007, CapnoBase without the expert breath labels, the MAE issue subjects not trained; folder
+* proposed model: 261226_RRWaveNet_revised_ICML_fv_v4 for CapnoBase, BIDMC and STEAM2 (the model m0 of 261007, no
+  ensemble: every subject trained, CapnoBase expert breath labels for its training target only; by default its
+  stored 261007 models, scored; folder
   D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\261226_RRWaveNet_revised_ICML_fv_v4,
-  full_wd5e-05, m0 of every fold);
+  full_wd5e-05, m0 of every fold). Its reference here is the one its code scores against, stored in its test
+  outputs ("references": CO2, impedance or belt after the filter of its profile - for CapnoBase not the
+  label-phase target it was trained on); outputs without it fall back to the training target;
 * one rate estimator and one minute selection for every model, taken from that code (its functions, so the
   three models are scored exactly as the proposed code scores its own minutes):
   - every model's output and its own reference, per continuous part, are band-passed with the respiratory
@@ -187,9 +190,9 @@ REVISED_ROOT = WORKSPACE / "261226_RRWaveNet_revised_ICML_fv"
 V4_RUN = {"run": "261226v4", "root": REVISED_ROOT / "261226_RRWaveNet_revised_ICML_fv_v4",
           "script": "261226_RRWaveNet_revised_ICML_fv_v4.py", "selected": False, "fixed": True, "variant": ""}
 PROPOSED_SOURCES = {"CapnoBase": dict(V4_RUN), "BIDMC": dict(V4_RUN), "STEAM2": dict(V4_RUN)}
-PROPOSED_NOTE = ("RRWaveNet from 261226_RRWaveNet_revised_ICML_fv_v4: one model per fold, training settings and "
-                 "processing of 261007 (temporal validation, weight decay 5e-5), CapnoBase without the expert "
-                 "breath labels, no ensemble")
+PROPOSED_NOTE = ("RRWaveNet from 261226_RRWaveNet_revised_ICML_fv_v4: model m0 of 261007 (temporal validation, "
+                 "weight decay 5e-5, processing of 261007, every subject trained), no ensemble; scored against "
+                 "the reference signal stored in its test outputs")
 # Further folders whose kept Deep Corr-Encoder outputs and inference times are reused: the v1, v2 and v3 results
 REUSE_ROOTS: Tuple[Path, ...] = (V1_ROOT, V1_ROOT / "261226_Comparison_fv_ICML_v2",
                                  V1_ROOT / "261226_Comparison_fv_ICML_v3")
@@ -757,7 +760,10 @@ def proposed_series(path: Path) -> Tuple[List[Tuple[np.ndarray, np.ndarray]], fl
     reconstruct_segment of the proposed code); also fs and the number of windows."""
     with np.load(path, allow_pickle=False) as data:
         predictions = np.asarray(data["predictions"], dtype=np.float64)
-        targets = np.asarray(data["targets"], dtype=np.float64)
+        # v4: the scored reference (CO2, impedance or belt after the profile's filter) when the run stored it
+        # ("references"; for CapnoBase not the label-phase target), else the training target
+        targets = np.asarray(data["references"] if "references" in data.files else data["targets"],
+                             dtype=np.float64)
         segments = np.asarray(data["segment_ids"]).astype(int)
         starts = np.asarray(data["window_starts"]).astype(int)
         fs = float(data["fs"])

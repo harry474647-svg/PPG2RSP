@@ -1,48 +1,51 @@
-r"""261226_RRWaveNet_revised_ICML_fv_v4: RRWaveNet trained with the training settings and the processing of
-261007_RRWaveNet_Ensemble_NoEvent only (temporal validation, weight decay 5e-5 on every parameter; BIDMC and
-STEAM2 adult_fixed_band, CapnoBase capnography_wide_rr) for CapnoBase, BIDMC and STEAM2, the MAE issue subjects
-left out, one model per fold; the rate error (MAE) from FFT rates only. Every model is trained anew.
+r"""261226_RRWaveNet_revised_ICML_fv_v4: RRWaveNet trained exactly as the model m0 of
+261007_RRWaveNet_Ensemble_NoEvent (no ensemble) for CapnoBase, BIDMC and STEAM2, and scored by one rule for every
+dataset without expert breath labels: the minutes whose reference passes the RRest rule, the rate error from FFT
+rates. By default the stored m0 models of the 261007 run are reused (scored, not trained), so its results are
+reproduced; a fold without them is trained.
 
 v4 (differences from 261226_RRWaveNet_revised_ICML_fv_v3, nothing else changes)
 --------------------------------------------------------------------------------
-* training settings of 261007 (its code):
+* training = member m0 of 261007 (its functions; for the same data and seed they give the same model):
+  - every subject is trained, nothing is removed when the data are read, as in 261007 and in the runs of the
+    Deep Corr-Encoder and RespDiff (v3: BIDMC 27 and CapnoBase 0115 removed);
   - validation: temporal - the last 20% (VAL_WINDOW_RATIO) of the kept windows of every training subject
-    (Train_OK windows only) are the validation windows, the first 80% the training windows, so every training
-    subject is in the training (v3: 20% of the training subjects held out whole as validation subjects). The
-    test subject is never used. Best validation epoch restored; at least 20 epochs, patience 25, up to 240;
+    (Train_OK windows only) are the validation windows, the first 80% the training windows (v3: 20% of the
+    training subjects held out whole). The test subject is never used. Best validation epoch restored; at least
+    20 epochs, patience 25, up to 240;
   - weight decay 5e-5 on every parameter (AdamW, decoupled), as 261007 (v3: 0.1 on the convolution weights only);
-  - one model per fold (m0, the seed of m0 in 261007 and 261013), no ensemble (261007: three members);
-* processing of 261007 for every dataset: BIDMC and STEAM2 adult_fixed_band (0.1-0.5 Hz, 6-30 breaths/min, the
-  sign of the reference from its zero-lag correlation with the PPG, no lag search); CapnoBase capnography_wide_rr
-  (the profile of 261007, without the expert breath labels - see below). v3: STEAM2 adult_belt_as_recorded, BIDMC
-  capnography_wide_rr. The files are read as in v3 (the STEAM2 reader of 261013: EEGLAB channel labels and
-  sampling rates, sessions split at boundary events);
-* CapnoBase without the expert breath labels (261007 used them for the target, the ground truth and the
-  reference validity): the waveform target is the CO2 reference itself (delay-aligned to the PPG by the profile),
-  the training windows and the scored minutes need the RRest reference quality as BIDMC and STEAM2 (count-orig
-  and FFT rate within 2 breaths/min, at least 75% of the breathing time in clean cycles, rate within 3-60
-  breaths/min); the expert artifact labels are still used (PPG artifacts unusable input, CO2 artifacts
-  invalidate the reference);
-* rate error from FFT rates only: in every scored minute the ground truth is the FFT rate of the reference (its
-  largest FFT peak within the band of the profile; capnography_wide_rr with the f/2, f/3 check), the prediction
-  the FFT rate of the predicted waveform (as before); AE = |predicted FFT rate - reference FFT rate| (v3: the
-  number of breaths in the minute, expert labels for CapnoBase). The reference validity of BIDMC and STEAM2 is
-  unchanged; GT_Breath_Count stays in the minute tables for information only;
-* subjects: the MAE issue subjects are left out when the data are read, so they are never a test, training or
-  validation subject (EXCLUDED_SUBJECTS): STEAM2 12_YJJ, 22_LMS, 26_CKK; BIDMC 27; CapnoBase 0115 (v3: every
-  STEAM2 subject used);
+  - processing of 261007: BIDMC and STEAM2 adult_fixed_band (0.1-0.5 Hz, 6-30 breaths/min, the sign of the
+    reference from its zero-lag correlation with the PPG, no lag search); CapnoBase capnography_wide_rr with its
+    expert breath labels for the training target (label-phase waveform) and the quality of the training windows,
+    and its expert artifact spans, as 261007. The files are read as in v3 (on the STEAM2 data the readers of
+    261007 and v3 give the same minutes and reference rates);
+  - one model per fold (m0, the seed of m0 in 261007), no ensemble (261007: three members);
+* scoring, one rule for every dataset, no expert breath labels: a minute is scored when its reference (CO2,
+  impedance or belt after the profile's filter - for CapnoBase not the label-phase target) is structurally
+  usable, has no expert artifact span (CapnoBase, as 261007) and passes the RRest rule (count-orig and FFT rate
+  within 2 breaths/min, at least 75% of the breathing time in clean cycles, rate within the band); ground truth =
+  the FFT rate of that reference (largest FFT peak within the band; capnography_wide_rr with the f/2, f/3 check),
+  prediction = the FFT rate of the predicted waveform; AE = |predicted - reference FFT rate| (v3: the number of
+  breaths, expert labels for CapnoBase). GT_Breath_Count stays in the minute tables for information only;
+* reuse of the 261007 results (default; --rescore-from, REFERENCE_261007_ROOT): for every fold the stored m0 of
+  the 261007 run (full\01_w10s_nonoverlap\{dataset}) is scored by this code without training when its
+  predictions lie on exactly the test windows of this code (else the fold is trained); its model, learning curve
+  and training audit are copied and its recorded training (time, epochs, windows) kept (Fold_Source in the fold
+  summary). --train-anew trains every fold instead: a replication of the training (GPU arithmetic is not
+  bit-reproducible, so a retrained fold can differ a little, as a model of another seed would);
+* the test outputs also hold "references": the scored reference under every test window, so the comparison code
+  scores every model against the reference signal (for CapnoBase not the label-phase target);
+* summary: every dataset with all subjects and without the MAE issue subjects (REPORT_EXCLUDED_SUBJECTS: STEAM2
+  12_YJJ, 22_LMS, 26_CKK; BIDMC 27; CapnoBase 0115; trained and scored as any other), and the comparison with the
+  261007 full model m0 (its stored minute tables, FFT rates); no WD_check sheet;
 * datasets: CapnoBase, BIDMC and STEAM2 (v3: STEAM2 only);
 * results: D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\261226_RRWaveNet_revised_ICML_fv_v4
-  (CODE_VERSION of this version); results of another version there - also the Processing_v3 and
-  Processing_261007 folders of the earlier v4 - are moved to Replaced_<date_time> before training; nothing
-  outside the v4 folder is moved or changed (the 261007 results are only read for the comparison);
-* summary: every dataset is compared with the 261007 full model m0 when its results are found (FFT rates on its
-  own valid minutes; CapnoBase: those of its expert labels); no WD_check sheet (the weight decay is the value of
-  261007, not chosen from results).
-The same network (9,377 parameters), input, loss, learning rate schedule, epochs, jitter and inference as v3.
-The text below is that of v3 (where it speaks of subject-wise validation, the weight decay 0.1, the v3 processing,
-breath counts or CapnoBase expert breath labels as ground truth, STEAM2 only or all 44 STEAM2 subjects: not in
-this version; Outputs and Run are those of this version).
+  (CODE_VERSION of this version); results of another version there - the Processing_ folders of an earlier v4
+  among them - are moved to Replaced_<date_time> first; nothing outside the v4 folder is moved or changed.
+The same network (9,377 parameters), input, loss, learning rate schedule, epochs, jitter and inference as v3 and
+261007. The text below is that of v3 (where it speaks of subject-wise validation, the weight decay 0.1, the v3
+processing, breath counts or CapnoBase expert breath labels as ground truth, removed subjects or STEAM2 only: not
+in this version; Outputs and Run are those of this version).
 
 261226_RRWaveNet_revised_ICML_fv_v3: 261226_RRWaveNet_revised_ICML_fv for STEAM2 only, with all 44 STEAM2
 subjects (no STEAM2 subject removed); everything else is that code, unchanged.
@@ -245,8 +248,10 @@ Outputs (v4: PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revis
   Replaced_<date_time>\   results of an earlier version of this code, moved aside
 
 Run (GPU):                       python 261226_RRWaveNet_revised_ICML_fv_v4.py   (Spyder: runfile, no options:
-                                 CapnoBase / BIDMC / STEAM2; resume is on: stored folds are kept, only the
-                                 others are trained)
+                                 CapnoBase / BIDMC / STEAM2; the stored 261007 m0 models are scored, folds
+                                 without them trained; resume is on: stored folds of this code are kept)
+261007 results elsewhere:        --rescore-from <its results folder>
+Train every fold (replication):  --train-anew
 Train every fold again:          --no-resume
 Weight decay by hand:            --weight-decay 5e-5
 One dataset:                     --datasets capnobase
@@ -340,9 +345,9 @@ DATASET_CONFIGS = {
         "profile": "capnography_wide_rr",
         # Expert CO2 breath annotations ({case}_8min_labels.csv) are the
         # ground truth when present; detection is the fallback.
-        # v4: the expert breath labels are not used (no label-phase target, no label ground truth or validity);
-        # the target is the CO2 reference and the RRest rule decides its quality, as for BIDMC and STEAM2.
-        "expert_breath_labels": False,
+        # v4: as 261007, the expert breath labels make the training target (label-phase waveform) and decide
+        # the quality of the training windows; they do not choose the scored minutes nor give the ground truth.
+        "expert_breath_labels": True,
         # Expert artifact spans: PPG artifacts are unusable input samples,
         # CO2 artifacts invalidate the reference (training windows and
         # scored minutes that overlap them are excluded).
@@ -368,12 +373,13 @@ DATASET_CONFIGS = {
 }
 
 DATASET_ORDER = ("capnobase", "bidmc", "steam2")
-# Revised version: subjects removed from every dataset (the MAE issue subjects of the comparisons). They are
-# left out when the data are read, so they are never a test, training or validation subject.
-EXCLUDED_SUBJECTS = {
+# v4: every subject is trained and scored, as in 261007 and in the runs of the other models: nothing is removed
+# when the data are read (v3: BIDMC 27 and CapnoBase 0115 removed).
+EXCLUDED_SUBJECTS = {"capnobase": (), "bidmc": (), "steam2": ()}
+# v4: the MAE issue subjects of the comparisons, left out only of the summary rows reported without them.
+REPORT_EXCLUDED_SUBJECTS = {
     "capnobase": ("0115",),
     "bidmc": ("27",),
-    # v4: removed (v3: every STEAM2 subject used).
     "steam2": ("12_YJJ", "22_LMS", "26_CKK"),
 }
 # Datasets and window conditions run when none are given on the command line.
@@ -420,10 +426,9 @@ WEIGHT_DECAY_CANDIDATES = (1e-2, 1e-1, 1.0)
 FIXED_WEIGHT_DECAY = WEIGHT_DECAY_261007
 # Revised version: the version of the results in PROJECT_ROOT (code_version.json); results of another version are
 # moved aside before training (fresh training).
-CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv_v4, training settings and processing of 261007 only (temporal "
-                "validation, weight decay 5e-5 on every parameter, adult_fixed_band for BIDMC and STEAM2), MAE "
-                "issue subjects removed, CapnoBase without expert breath labels, MAE from FFT rates "
-                "(2026-12-28)")
+CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv_v4, training of 261007 m0 (every subject, temporal validation, "
+                "weight decay 5e-5, processing and CapnoBase label target of 261007), no ensemble, scoring "
+                "without breath labels (RRest minutes, FFT rates), stored 261007 m0 reused (2026-12-28)")
 # The one model of a fold (m0; its seed is that of 261013's m0).
 SELECTION_MEMBER = 0
 LOSS_WEIGHTS = (0.45, 0.45, 0.10)
@@ -669,6 +674,13 @@ def stable_seed(*parts: object) -> int:
     text = "|".join(str(part) for part in parts)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return int(digest[:8], 16) % (2**31 - 1)
+
+
+def is_report_excluded(dataset_key: str, subject: object) -> bool:
+    """v4: a MAE issue subject (REPORT_EXCLUDED_SUBJECTS): trained and scored as any other, left out only of
+    the summary rows reported without them."""
+    wanted = str(subject).strip().lower()
+    return any(wanted == str(name).strip().lower() for name in REPORT_EXCLUDED_SUBJECTS.get(dataset_key, ()))
 
 
 def is_excluded(dataset_key: str, subject: object) -> bool:
@@ -2432,16 +2444,12 @@ def load_capnobase_subjects(spec: WindowSpec) -> Dict[str, dict]:
             print(f"[CapnoBase {case_id}] removed subject, left out")
             continue
         try:
-            # v4: the labels file is read for its artifact spans; its breath labels are dropped when
-            # expert_breath_labels is off (the artifact spans and the breaths share one file).
             case = read_capnobase_case(
                 csv_dir,
                 case_id,
                 cfg["default_fs"],
-                read_labels=bool(cfg.get("expert_breath_labels") or cfg.get("use_artifact_labels")),
+                read_labels=bool(cfg.get("expert_breath_labels")),
             )
-            if not cfg.get("expert_breath_labels"):
-                case["breaths"] = None
             for message in case["warnings"]:
                 print(f"[CapnoBase {case_id}] {message}")
             artifacts = (
@@ -2866,6 +2874,18 @@ def test_metadata(
             record["starts"],
         )
     ]
+
+
+def reference_windows(record: dict, metadata: Sequence[dict], width: int) -> np.ndarray:
+    """v4: the reference the minutes are scored against (the respiratory reference after the profile's filter:
+    CO2, impedance or belt - for CapnoBase not the label-phase target) under every test window, so other code
+    can score this model against the same reference. NaN where a window runs past its segment."""
+    out = np.full((len(metadata), int(width)), np.nan, dtype=np.float32)
+    for index, item in enumerate(metadata):
+        signal = np.asarray(record["references"][int(item["segment_id"])]["signal"], dtype=np.float32)
+        part = signal[int(item["start"]): int(item["start"]) + int(width)]
+        out[index, : len(part)] = part
+    return out
 
 
 def release_memory(device: Optional[torch.device] = None) -> None:
@@ -3676,6 +3696,12 @@ def train_one(
         "input_stride_sec": np.asarray(spec.stride_sec, dtype=np.float32),
         "model_key": np.asarray(model_options.key),
         "seed": np.asarray(seed, dtype=np.int64),
+        # v4: the scored reference under every test window (see reference_windows)
+        "references": reference_windows(
+            subject_data[test_subject],
+            metadata,
+            int(np.asarray(outputs["predictions"]).reshape(len(metadata), -1).shape[1]),
+        ),
     }
     if save_features:
         arrays["feature_representation"] = features.astype(np.float32)
@@ -3821,11 +3847,11 @@ def evaluate_subject_minutes(
     Minutes are non-overlapping 60 s slices of each contiguous run of
     reconstructed windows (overlap-add mean of the window outputs). Per minute:
 
-    * reference validity: with expert labels (CapnoBase) a minute needs a
-      valid reference, two labelled breaths and a rate in band; otherwise
-      the minute of the continuous reference must pass the RRest agreement
-      rule. Excluded minutes keep a reason. Band and rate range follow the
-      segment's profile;
+    * reference validity (v4, every dataset, no expert breath labels): the
+      minute of the continuous reference (CO2, impedance or belt after the
+      profile's filter) must be structurally usable, have no expert artifact
+      span (CapnoBase) and pass the RRest agreement rule. Excluded minutes
+      keep a reason. Band and rate range follow the segment's profile;
     * ground truth (v4): the FFT rate of the reference in the minute (largest
       FFT peak within the profile's band, with its f/2, f/3 check), so the
       error compares FFT rates only (GT_Breath_Count is kept for information);
@@ -3864,10 +3890,9 @@ def evaluate_subject_minutes(
             )
             for local_index, start in enumerate(minute_starts, start=1):
                 end = start + eval_len
-                # Reference validity and fixed ground truth. With expert labels
-                # the labels are the ground truth: the minute needs a valid
-                # reference signal, at least two labelled breaths and an RR in
-                # the profile's band. Without labels the agreement rule decides.
+                # Reference validity (v4): the RRest rule on the reference for
+                # every dataset; expert breath labels (CapnoBase) are only kept
+                # for information (Ref_RR_Label, GT_Breath_Count).
                 in_minute = (ref_breaths >= start) & (ref_breaths < end)
                 gt_count = int(in_minute.sum())
                 minute_labels = ref_breaths[in_minute]
@@ -3895,13 +3920,6 @@ def evaluate_subject_minutes(
                     # Expert-labelled reference artifact: breaths inside it
                     # may be unlabelled, so the minute has no ground truth.
                     ref_valid, reason = False, "ref_artifact_label"
-                elif reference["label_based"]:
-                    if not np.isfinite(label_rr):
-                        ref_valid, reason = False, "ref_rr_undefined"
-                    elif not (rr_band[0] <= label_rr <= rr_band[1]):
-                        ref_valid, reason = False, "ref_out_of_band"
-                    else:
-                        ref_valid, reason = True, ""
                 else:
                     ref_valid, reason, _, _ = reference_agreement(
                         ref_signal[start:end], fs, rr_band, subharmonic
@@ -4327,6 +4345,9 @@ def build_manifest(
             "applied_to": "every parameter (AdamW, decoupled), as 261007",
             "how_fixed": weight_decay_record,
         },
+        "subjects_reported_also_without": {
+            DATASET_CONFIGS[key]["label"]: list(REPORT_EXCLUDED_SUBJECTS.get(key, ())) for key in dataset_keys
+        },
         "subjects_removed": {
             DATASET_CONFIGS[key]["label"]: list(EXCLUDED_SUBJECTS.get(key, ())) for key in dataset_keys
         },
@@ -4356,12 +4377,16 @@ def build_manifest(
                              "reference FFT rate|"),
             "fft_metrics": list(SUMMARY_METRICS),
             "davies_mandic_2022": "mAE = median minute AE, mMAE = median subject MAE",
-            "subjects_excluded": "the removed subjects (subjects_removed) are not read at all",
+            "subjects_excluded": ("none removed (every subject trained and scored); summary rows with every "
+                                  "subject and without the MAE issue subjects (subjects_reported_also_without)"),
+            "minute_selection": ("RRest rule on the reference (count-orig and FFT rate within 2 breaths/min, "
+                                 "75% clean cycles, rate in band), structural quality, CapnoBase artifact spans; "
+                                 "no expert breath labels"),
             "smart_fusion": "not used",
         },
         "processing": ("v4: that of 261007 - BIDMC and STEAM2 adult_fixed_band (0.1-0.5 Hz, reference sign from the "
-                       "zero-lag correlation with the PPG), CapnoBase capnography_wide_rr without the expert breath "
-                       "labels (CO2 reference as target, RRest reference quality)"),
+                       "zero-lag correlation with the PPG), CapnoBase capnography_wide_rr with the expert breath "
+                       "labels for the training target and the training-window quality and its artifact spans"),
         "analysis_profiles": {
             DATASET_CONFIGS[key]["label"]: {
                 "profile": DATASET_CONFIGS[key]["profile"],
@@ -4506,6 +4531,7 @@ def run_member(
             "Generalization_Gap_At_Best": audit["Generalization_Gap_At_Best"],
             "Elapsed_Sec": time.time() - start_time,
             "Prediction_File": str(prediction_path),
+            "Fold_Source": "trained by this code",
         }
     )
     summary.update(diagnostics)
@@ -4609,6 +4635,110 @@ def run_fold(
             f"{summary['Wave_PCC_Mean']:.3f}, best epoch {summary['Best_Epoch']}/{summary['History_Epochs']}, "
             f"{summary['Elapsed_Sec'] / 60.0:.1f} min"
         )
+    return summary
+
+
+def rescore_fold(
+    args: argparse.Namespace,
+    source_root: Path,
+    results_root: Path,
+    variant: Variant,
+    spec: WindowSpec,
+    dataset_key: str,
+    subject_data: Dict[str, dict],
+    subjects: Sequence[str],
+    test_subject: str,
+) -> Optional[dict]:
+    """v4: the stored m0 model of one fold of the 261007 run, scored by this code without training.
+
+    The training of this code is that of 261007 m0 (same data, seed and settings), so its stored model is the
+    model of this fold. It is used only when its test predictions lie on exactly the test windows of this code
+    (number, segments and starts); its model, learning curve and training audit are copied, its recorded training
+    (time, epochs, windows) kept. Returns the fold summary, or None (the fold is then trained).
+    """
+    label = DATASET_CONFIGS[dataset_key]["label"]
+    source = condition_root(source_root, args.rescore_variant, spec, dataset_key)
+    source_summary, _, source_prediction = member_paths(source, test_subject, SELECTION_MEMBER)
+    stored = read_json(source_summary)
+    if stored is None or not source_prediction.is_file():
+        print(f"{label} {test_subject}: no stored 261007 m0 in {source}; this fold is trained")
+        return None
+    metadata = test_metadata(subject_data, test_subject)
+    with np.load(source_prediction, allow_pickle=False) as data:
+        arrays = {key: np.asarray(data[key]) for key in data.files}
+    same_windows = (
+        "predictions" in arrays
+        and len(arrays["predictions"]) == len(metadata)
+        and np.array_equal(arrays.get("segment_ids"), [item["segment_id"] for item in metadata])
+        and np.array_equal(arrays.get("window_starts"), [item["start"] for item in metadata])
+    )
+    if not same_windows:
+        print(f"{label} {test_subject}: the stored 261007 test windows differ from this code's; this fold is trained")
+        return None
+    seed = member_seed(spec, dataset_key, test_subject, SELECTION_MEMBER)
+    root = condition_root(results_root, variant.name, spec, dataset_key)
+    summary_path, window_path, prediction_path = member_paths(root, test_subject, SELECTION_MEMBER)
+    member_root = root / "Members" / f"m{SELECTION_MEMBER}"
+    tag = safe_tag(test_subject)
+    for folder, name in (("Models", f"{tag}_best.pth"), ("Learning_Curves", f"{tag}_Learning_Curve.csv"),
+                         ("Training_Audits", f"{tag}_Training_Audit.csv")):
+        origin = source / "Members" / f"m{SELECTION_MEMBER}" / folder / name
+        if origin.is_file():
+            (member_root / folder).mkdir(parents=True, exist_ok=True)
+            shutil.copy2(origin, member_root / folder / name)
+    prediction_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    width = int(np.asarray(arrays["predictions"]).reshape(len(metadata), -1).shape[1])
+    arrays["references"] = reference_windows(subject_data[test_subject], metadata, width)
+    np.savez_compressed(prediction_path, **arrays)
+    summary, window_frame = evaluate_subject_minutes(
+        {"predictions": arrays["predictions"], "targets": arrays["targets"]},
+        metadata,
+        subject_data[test_subject]["references"],
+        TARGET_FS,
+    )
+    summary.update(
+        {
+            "Dataset": label,
+            "Subject": str(test_subject),
+            "Variant": variant.name,
+            "Member": SELECTION_MEMBER,
+            "Seed": stored.get("Seed", seed),
+            "Seed_Matches_This_Code": bool(stored.get("Seed") == seed),
+            "LOSO_Fold_Index": list(subjects).index(test_subject) + 1,
+            "Window_Config": spec.name,
+            "Model": variant.options.key,
+            "Model_Label": variant.options.label,
+            "Analysis_Profile": DATASET_CONFIGS[dataset_key]["profile"],
+            "Inference": INFERENCE_PROTOCOL,
+            "Max_Epochs": int(epoch_limit(args, variant)),
+            "Best_Val_Loss": stored.get("Best_Val_Loss"),
+            "Best_Epoch": stored.get("Best_Epoch"),
+            "Convergence_Epoch_95pct": stored.get("Convergence_Epoch_95pct"),
+            "History_Epochs": stored.get("History_Epochs"),
+            "Generalization_Gap_At_Best": stored.get("Generalization_Gap_At_Best"),
+            "Elapsed_Sec": stored.get("Elapsed_Sec"),
+            "Train_Windows": stored.get("Train_Windows"),
+            "Val_Windows": stored.get("Val_Windows"),
+            "N_Params": stored.get("N_Params"),
+            "Prediction_File": str(prediction_path),
+            "Fold_Source": f"stored 261007 m0, scored by this code ({source})",
+            "Source_Model_Key": stored.get("Model", ""),
+        }
+    )
+    summary.update(subject_data[test_subject]["reference_diagnostics"])
+    if not window_frame.empty:
+        window_frame.insert(0, "Member", SELECTION_MEMBER)
+        window_frame.insert(0, "Variant", variant.name)
+        window_frame.insert(0, "Subject", str(test_subject))
+        window_frame.insert(0, "Dataset", label)
+    window_frame.to_csv(window_path, index=False, encoding="utf-8-sig")
+    # Written last: its presence marks the fold as complete.
+    summary_path.write_text(json.dumps(summary, indent=2, default=_json_default), encoding="utf-8")
+    print(
+        f"[{time.strftime('%H:%M:%S')}] {label} {test_subject}: stored 261007 m0 scored, FFT MAE="
+        f"{summary['RR_MAE_Wave_FFT']:.3f}, PCC={summary['Wave_PCC_Mean']:.3f}"
+    )
     return summary
 
 
@@ -4758,9 +4888,14 @@ def summarize_results(
             if not final.empty:
                 final["Window_Config"] = spec.name
                 final_frames.append(final)
-                rows.append((f"RRWaveNet: training settings and processing of 261007 (temporal validation, "
-                             f"weight decay {weight_decay:g}), one model per fold, MAE from FFT rates", "final",
-                             final))
+                rows.append((f"RRWaveNet: model m0 of 261007 (temporal validation, weight decay {weight_decay:g}), "
+                             "no ensemble, every subject, MAE from FFT rates", "final", final))
+                # v4: the same results without the MAE issue subjects (REPORT_EXCLUDED_SUBJECTS)
+                kept = final[[not is_report_excluded(dataset_key, s) for s in final["Subject"]]]
+                if 0 < len(kept) < len(final):
+                    rows.append((f"RRWaveNet: model m0 of 261007, no ensemble, without the MAE issue subjects "
+                                 f"({', '.join(REPORT_EXCLUDED_SUBJECTS.get(dataset_key, ()))})",
+                                 "final_without_issue_subjects", kept))
             reference = pd.DataFrame()
             if reference_root is not None and final_subjects:
                 ref_root = condition_root(reference_root, "full", spec, dataset_key)
@@ -4778,6 +4913,7 @@ def summarize_results(
                 if not table.empty:
                     table.insert(0, "Window_Config", spec.name)
                     table.insert(0, "Dataset", dataset_label)
+                    table["MAE_Issue_Subject"] = [is_report_excluded(dataset_key, s) for s in table["Subject"]]
                     subject_tables.append(table)
                 if not reference.empty:
                     result = paired_comparison(final, reference)
@@ -4834,9 +4970,10 @@ def summarize_results(
     if overall.empty:
         print("\nNo complete fold to summarize yet.")
         return
-    print(f"\nTraining settings and processing of 261007 (weight decay {weight_decay:g}, temporal validation); "
-          "one model per fold; MAE = |FFT rate of the output - FFT rate of the reference|. Removed subjects: "
-          + "; ".join(f"{DATASET_CONFIGS[key]['label']} {', '.join(EXCLUDED_SUBJECTS.get(key, ())) or 'none'}"
+    print(f"\nModel m0 of 261007 (weight decay {weight_decay:g}, temporal validation), no ensemble, every subject "
+          "trained; MAE = |FFT rate of the output - FFT rate of the reference|. Rows without the MAE issue "
+          "subjects leave out: "
+          + "; ".join(f"{DATASET_CONFIGS[key]['label']} {', '.join(REPORT_EXCLUDED_SUBJECTS.get(key, ())) or 'none'}"
                       for key in dataset_keys))
     print("\nFFT and Davies & Mandic metrics (breaths/min; mean ± SD, medians with IQR; PCC = waveform r):")
     for _, row in mean_sd.iterrows():
@@ -4928,6 +5065,14 @@ def run_experiment(args: argparse.Namespace) -> None:
     # Revised version: fresh training (results of an earlier version moved aside) and one fixed weight decay.
     if not args.summary_only and shard_index == 0:
         start_fresh(results_root)
+    # v4: the stored m0 models of the 261007 run are scored instead of trained (unless --train-anew)
+    rescore_root = None
+    if not args.summary_only and not args.train_anew and args.rescore_from:
+        if Path(args.rescore_from).is_dir():
+            rescore_root = Path(args.rescore_from)
+            print(f"Stored 261007 m0 models are scored, not trained: {rescore_root}")
+        else:
+            print(f"No 261007 results at {args.rescore_from}: every fold is trained")
     weight_decay = float(args.weight_decay)
     weight_decay_record = {
         "Weight_Decay": weight_decay,
@@ -5007,6 +5152,10 @@ def run_experiment(args: argparse.Namespace) -> None:
                 )
                 for subject in mine:
                     try:
+                        if rescore_root is not None and rescore_fold(
+                                args, rescore_root, results_root, variants[0], spec, dataset_key, subject_data,
+                                all_subjects, subject) is not None:
+                            continue
                         run_fold(args, results_root, variants, spec, dataset_key, subject_data,
                                  all_subjects, subject, device)
                     except Exception as exc:
@@ -5066,6 +5215,22 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         type=Path,
         default=REFERENCE_261007_ROOT,
         help="261007 results root for the paired comparison (skipped when not found).",
+    )
+    parser.add_argument(
+        "--rescore-from",
+        type=Path,
+        default=REFERENCE_261007_ROOT,
+        help="261007 results root whose stored m0 models are scored instead of trained (default %(default)s).",
+    )
+    parser.add_argument(
+        "--rescore-variant",
+        default="full",
+        help="Variant folder of the stored 261007 models (default %(default)s).",
+    )
+    parser.add_argument(
+        "--train-anew",
+        action="store_true",
+        help="Train every fold (no stored 261007 model is reused): a replication of the training.",
     )
     parser.add_argument("--min-epochs", type=int, default=MIN_EPOCHS)
     parser.add_argument("--patience", type=int, default=PATIENCE)
