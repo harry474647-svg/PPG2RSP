@@ -32,9 +32,18 @@ What this script does (the RespDiff code itself is not changed: it is loaded fro
    number of training subjects and training + test segments as the other folds (the same training data); no other
    fold's results or model changed; its training time against the others. Files: provenance.json (code file and its
    SHA-256, PyTorch / Python / GPU, command line, times, files moved, checks), fold_consistency.csv (every STEAM2
-   fold), rerun_log.txt (the whole console output).
+   fold), rerun_log.txt (the whole console output), other_folds_before.json (the files of the other folds before
+   the run).
 
-After it: run 261228_ICML_Comparison_v1.py --stage comparison (STEAM2 then has 44 RespDiff folds).
+If a run stops after the fold was saved (the RespDiff code saves the model, the test waveforms and the fold result
+before it writes its failed-folds table and summary; e.g. "PermissionError" when that table is open in Excel): run
+this script again. It does not train again: the RespDiff code skips the finished fold and writes its table, the
+summary is written, and the fold is checked (other folds against the file list - or, for a run of the first version
+of this script, the start time - of the earlier run; the fold's own files not changed by this run). The result tables
+of the RespDiff code must not be open in another program: the script checks this first and stops if one is.
+
+After it: run the comparison (261228_ICML_Comparison_v1.py --stage comparison, or v2): STEAM2 then has 44 RespDiff
+folds.
 
 Run (GPU, about 5 h: 400 epochs and the sampling of one fold): python 261228_RespDiff_STEAM2_19_KSM_Rerun.py
 (Spyder: runfile, no options needed). The RespDiff code is looked for next to this file, in the current folder, in
@@ -196,6 +205,51 @@ def fingerprints(root: Path, subject: str) -> Dict[str, Tuple[int, int]]:
     return out
 
 
+def subject_fingerprints(root: Path, subject: str) -> Dict[str, Tuple[int, int]]:
+    """Size and modification time of the subject's fold files."""
+    return {str(p.relative_to(root)): (int(p.stat().st_size), int(p.stat().st_mtime_ns))
+            for p in subject_files(root, subject)}
+
+
+def locked_outputs(results_root: Path, label: str) -> List[str]:
+    """Files the RespDiff code writes again at its end that another program holds open (Windows: a CSV open in
+    Excel cannot be written)."""
+    paths = [results_root / f"failed_folds_{label}_{VARIANT}.csv"]
+    paths += [results_root / "Summary" / name for name in ("per_subject.csv", "windows.csv", "respdiff_results.csv",
+                                                           "table_respdiff.csv")]
+    locked = []
+    for path in paths:
+        if path.is_file():
+            try:
+                with open(path, "a", encoding="utf-8"):
+                    pass
+            except OSError:
+                locked.append(str(path))
+    return locked
+
+
+def earlier_record_check(results_root: Path, root: Path, subject: str, record_dir: Path) -> Tuple[bool, str]:
+    """Other folds unchanged since the earlier rerun of the subject started: against the file list it saved, else
+    against the time it started (no other fold file written after it)."""
+    earlier = sorted((p for p in results_root.glob(f"Rerun_{subject}_*") if p.is_dir() and p != record_dir),
+                     reverse=True)
+    now = fingerprints(root, subject)
+    for folder in earlier:
+        saved = read_json(folder / "other_folds_before.json")
+        if saved:
+            changed = sorted(k for k, v in saved.items() if tuple(v) != tuple(now.get(k, ())))
+            return (not changed, f"{len(saved)} files against {folder.name}"
+                    + (f"; changed: {', '.join(changed[:5])}" if changed else ""))
+    for folder in earlier:
+        started = (read_json(folder / "provenance.json") or {}).get("Started")
+        if started:
+            since = time.mktime(time.strptime(started, "%Y-%m-%d %H:%M:%S"))
+            changed = sorted(k for k, (_, mtime) in now.items() if mtime / 1e9 >= since)
+            return (not changed, f"{len(now)} files, none written after {folder.name} started ({started})"
+                    if not changed else f"written after {started}: {', '.join(changed[:5])}")
+    return True, "no earlier rerun of this subject: the fold result is the original run's"
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> Tuple[argparse.Namespace, List[str]]:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--respdiff-script", type=Path, default=None, help=f"default: {RESPDIFF_SCRIPT}")
@@ -213,11 +267,13 @@ def run_respdiff(module, argv: List[str]) -> Optional[str]:
     except SystemExit as exc:
         if exc.code not in (None, 0):
             return f"the RespDiff code stopped (exit {exc.code})"
+    except Exception as exc:  # e.g. a results table it writes at its end is open in Excel
+        return f"the RespDiff code stopped: {type(exc).__name__}: {exc}"
     return None
 
 
-def check(table: pd.DataFrame, settings: Dict[str, object], subject: str, before: Dict[str, Tuple[int, int]],
-          after: Dict[str, Tuple[int, int]]) -> List[Tuple[str, bool, str]]:
+def check(table: pd.DataFrame, settings: Dict[str, object], subject: str,
+          unchanged: Tuple[bool, str]) -> List[Tuple[str, bool, str]]:
     rows = table[table["Subject"] == subject]
     results = []
     if rows.empty:
@@ -228,9 +284,7 @@ def check(table: pd.DataFrame, settings: Dict[str, object], subject: str, before
     for column in SETTINGS:
         ok = str(row[column]) == str(settings[column])
         results.append((f"same {column}", ok, f"this fold {row[column]}, other folds {settings[column]}"))
-    changed = sorted(k for k in before if before.get(k) != after.get(k))
-    results.append(("other folds unchanged", not changed,
-                    f"{len(before)} files compared" + (f"; changed: {', '.join(changed[:5])}" if changed else "")))
+    results.append(("other folds unchanged", unchanged[0], unchanged[1]))
     others = pd.to_numeric(table.loc[table["Subject"] != subject, "Training_Seconds"], errors="coerce").dropna()
     seconds = float(row["Training_Seconds"]) if row["Training_Seconds"] is not None else float("nan")
     if len(others) and np.isfinite(seconds):
@@ -282,16 +336,47 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                   "(the RespDiff code accepts both as the same training)", flush=True)
         done = table[table["Subject"] == subject]
         before = fingerprints(root, subject)
+        common = ["--results-root", str(results_root), "--variants", VARIANT]
+        train_argv = (["--datasets", DATASET, "--subjects", subject, "--epochs", str(int(settings["Epochs"])),
+                       "--n-samples", str(int(settings["N_Samples"])),
+                       "--train-micro-batch", str(int(settings["Train_Micro_Batch"])),
+                       "--sample-micro-batch", str(int(settings["Sample_Micro_Batch"]))]
+                      + common + list(passthrough))
+        summary_argv = ["--summary-only"] + common
+        locked = [] if args.check_only else locked_outputs(results_root, label)
+        if locked:
+            record["Stopped"] = "result tables open in another program"
+            print("\nNothing done: close these files first (open in another program, e.g. Excel), then run this "
+                  "script again:\n  " + "\n  ".join(locked), flush=True)
+            return
 
-        if args.check_only or not done.empty:
-            if not done.empty:
-                print(f"  {subject} already has its fold result: only checked", flush=True)
-            if not done.empty:
-                results = check(table, settings, subject, before, before)
-            else:
-                results = [("fold result written", False, "not run (--check-only)")]
+        if args.check_only:
+            results = (check(table, settings, subject, earlier_record_check(results_root, root, subject, record_dir))
+                       if not done.empty else [("fold result written", False, "not run (--check-only)")])
+        elif not done.empty:
+            # The fold was saved by an earlier run of this script that stopped afterwards (e.g. at the failed-folds
+            # table): not trained again; the RespDiff code finishes its failed-folds table (it skips the finished
+            # fold) and the summary, and the fold is checked.
+            print(f"  {subject} already has its fold result: not trained again; the failed-folds table and the "
+                  "summary are written and the fold is checked", flush=True)
+            subject_before = subject_fingerprints(root, subject)
+            record["RespDiff_Command_Line"] = train_argv
+            stopped = run_respdiff(module, train_argv)
+            if not stopped:
+                record["Summary_Command_Line"] = summary_argv
+                stopped = run_respdiff(module, summary_argv)
+            if stopped:
+                record["Stopped"] = stopped
+                print(f"  {stopped}", flush=True)
+            table = fold_table(root)
+            results = check(table, settings, subject, earlier_record_check(results_root, root, subject, record_dir))
+            results.append(("not trained again by this run", subject_fingerprints(root, subject) == subject_before,
+                            f"{len(subject_before)} files of {subject} unchanged"))
+            results.append(("failed-folds table and summary written", not stopped, stopped or "done"))
         else:
-            # 2. the earlier attempt's files of the subject are moved aside (nothing deleted)
+            # 2. the earlier attempt's files of the subject are moved aside (nothing deleted); the files of the other
+            # folds are listed first, so a later run can check them even if this one stops
+            (record_dir / "other_folds_before.json").write_text(json.dumps(before, indent=1), encoding="utf-8")
             moved = []
             leftovers = subject_files(root, subject)
             replaced = record_dir / "Replaced"
@@ -308,25 +393,24 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                   flush=True)
 
             # 3. the RespDiff code with the settings of the finished folds, this subject only
-            common = ["--results-root", str(results_root), "--variants", VARIANT]
-            train_argv = (["--datasets", DATASET, "--subjects", subject, "--epochs", str(int(settings["Epochs"])),
-                           "--n-samples", str(int(settings["N_Samples"])),
-                           "--train-micro-batch", str(int(settings["Train_Micro_Batch"])),
-                           "--sample-micro-batch", str(int(settings["Sample_Micro_Batch"]))]
-                          + common + list(passthrough))
             record["RespDiff_Command_Line"] = train_argv
             started = time.time()
             stopped = run_respdiff(module, train_argv)
             record["RespDiff_Run_Minutes"] = (time.time() - started) / 60.0
+            if not stopped:
+                record["Summary_Command_Line"] = summary_argv
+                stopped = run_respdiff(module, summary_argv)
             if stopped:
                 record["Stopped"] = stopped
-                print(f"  {stopped}; run this script again (the fold starts again from the beginning)", flush=True)
-            else:
-                summary_argv = ["--summary-only"] + common
-                record["Summary_Command_Line"] = summary_argv
-                run_respdiff(module, summary_argv)
+                print(f"  {stopped}\n  Run this script again: a fold whose result was saved is not trained again "
+                      "(only its table, summary and checks are finished); a fold without one starts again.",
+                      flush=True)
             table = fold_table(root)
-            results = check(table, settings, subject, before, fingerprints(root, subject))
+            after = fingerprints(root, subject)
+            changed = sorted(k for k in before if before.get(k) != after.get(k))
+            results = check(table, settings, subject, (not changed, f"{len(before)} files compared" + (
+                f"; changed: {', '.join(changed[:5])}" if changed else "")))
+            results.append(("failed-folds table and summary written", not stopped, stopped or "done"))
 
         # 4. checks and record
         table.to_csv(record_dir / "fold_consistency.csv", index=False, encoding="utf-8-sig")
@@ -336,8 +420,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         for name, ok, detail in results:
             print(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
         print(f"\nRecord: {record_dir} (provenance.json, fold_consistency.csv, rerun_log.txt)"
-              + ("\nNext: 261228_ICML_Comparison_v1.py --stage comparison" if record["All_Checks_Passed"] else ""),
-              flush=True)
+              + ("\nNext: the comparison (261228_ICML_Comparison_v1.py --stage comparison, or v2)"
+                 if record["All_Checks_Passed"] else ""), flush=True)
     finally:
         record["Finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
         (record_dir / "provenance.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, default=str),
