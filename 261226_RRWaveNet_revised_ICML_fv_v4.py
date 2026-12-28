@@ -1,7 +1,7 @@
-r"""261226_RRWaveNet_revised_ICML_fv_v4: 261226_RRWaveNet_revised_ICML_fv_v3 trained with the training settings of
-261007_RRWaveNet_Ensemble_NoEvent (temporal validation, weight decay 5e-5 on every parameter) for CapnoBase,
-BIDMC and STEAM2, the MAE issue subjects left out, with both data processings (v3 and 261007); every model is
-trained anew.
+r"""261226_RRWaveNet_revised_ICML_fv_v4: RRWaveNet trained with the training settings and the processing of
+261007_RRWaveNet_Ensemble_NoEvent only (temporal validation, weight decay 5e-5 on every parameter; BIDMC and
+STEAM2 adult_fixed_band, CapnoBase capnography_wide_rr) for CapnoBase, BIDMC and STEAM2, the MAE issue subjects
+left out, one model per fold; the rate error (MAE) from FFT rates only. Every model is trained anew.
 
 v4 (differences from 261226_RRWaveNet_revised_ICML_fv_v3, nothing else changes)
 --------------------------------------------------------------------------------
@@ -12,28 +12,30 @@ v4 (differences from 261226_RRWaveNet_revised_ICML_fv_v3, nothing else changes)
     test subject is never used. Best validation epoch restored; at least 20 epochs, patience 25, up to 240;
   - weight decay 5e-5 on every parameter (AdamW, decoupled), as 261007 (v3: 0.1 on the convolution weights only);
   - one model per fold (m0, the seed of m0 in 261007 and 261013), no ensemble (261007: three members);
+* processing of 261007 for every dataset: BIDMC and STEAM2 adult_fixed_band (0.1-0.5 Hz, 6-30 breaths/min, the
+  sign of the reference from its zero-lag correlation with the PPG, no lag search); CapnoBase capnography_wide_rr
+  (as 261007: expert breath and artifact labels, label-phase target). v3: STEAM2 adult_belt_as_recorded, BIDMC
+  capnography_wide_rr. The files are read as in v3 (the STEAM2 reader of 261013: EEGLAB channel labels and
+  sampling rates, sessions split at boundary events);
+* rate error from FFT rates only: in every scored minute the ground truth is the FFT rate of the reference (its
+  largest FFT peak within the band of the profile; capnography_wide_rr with the f/2, f/3 check), the prediction
+  the FFT rate of the predicted waveform (as before); AE = |predicted FFT rate - reference FFT rate| (v3: the
+  number of breaths in the minute, expert labels for CapnoBase). The scored minutes are the same (reference
+  validity unchanged); GT_Breath_Count stays in the minute tables for information only;
 * subjects: the MAE issue subjects are left out when the data are read, so they are never a test, training or
   validation subject (EXCLUDED_SUBJECTS): STEAM2 12_YJJ, 22_LMS, 26_CKK; BIDMC 27; CapnoBase 0115 (v3: every
   STEAM2 subject used);
 * datasets: CapnoBase, BIDMC and STEAM2 (v3: STEAM2 only);
-* two data processings (PROCESSING_MODES, --processing; both by default, one after the other), each trained in
-  its own results folder:
-  - "v3" (Processing_v3): STEAM2 adult_belt_as_recorded (belt as recorded, 0.1-0.5 Hz, no lag search); CapnoBase
-    and BIDMC capnography_wide_rr - the processing of v3 and 261226_RRWaveNet_revised_ICML_fv;
-  - "261007" (Processing_261007): BIDMC and STEAM2 adult_fixed_band - the processing of 261007 (0.1-0.5 Hz, the
-    sign of the reference from its zero-lag correlation with the PPG). CapnoBase (capnography_wide_rr) is the
-    same in both processings, so it is trained in Processing_v3 only;
-  the files are read as in v3 for both (STEAM2 EEGLAB sessions, boundaries, sampling rates);
 * results: D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\261226_RRWaveNet_revised_ICML_fv_v4
-  \Processing_v3 and \Processing_261007, each with its own full_wd5e-05\..., Data_Quality, Summary,
-  run_manifest.json and code_version.json; nothing outside the v4 folder is moved or changed (the 261007 results
-  are only read for the comparison). Fresh training: results of another version in a processing folder are
-  moved to Replaced_<date_time> in it;
-* summary: every dataset is compared with the 261007 full model m0 when its results are found; no WD_check sheet
-  (the weight decay is the value of 261007, not chosen from results).
-The same network (9,377 parameters), input, loss, learning rate schedule, epochs, jitter, inference and
-evaluation as v3. The text below is that of v3 (where it speaks of subject-wise validation, the weight decay
-0.1, STEAM2 only or all 44 STEAM2 subjects: not in this version; Outputs and Run are those of this version).
+  (CODE_VERSION of this version); results of another version there - also the Processing_v3 and
+  Processing_261007 folders of the earlier v4 - are moved to Replaced_<date_time> before training; nothing
+  outside the v4 folder is moved or changed (the 261007 results are only read for the comparison);
+* summary: every dataset is compared with the 261007 full model m0 when its results are found (scored the same
+  way, FFT rates); no WD_check sheet (the weight decay is the value of 261007, not chosen from results).
+The same network (9,377 parameters), input, loss, learning rate schedule, epochs, jitter and inference as v3.
+The text below is that of v3 (where it speaks of subject-wise validation, the weight decay 0.1, the v3 processing,
+breath counts as ground truth, STEAM2 only or all 44 STEAM2 subjects: not in this version; Outputs and Run are
+those of this version).
 
 261226_RRWaveNet_revised_ICML_fv_v3: 261226_RRWaveNet_revised_ICML_fv for STEAM2 only, with all 44 STEAM2
 subjects (no STEAM2 subject removed); everything else is that code, unchanged.
@@ -228,17 +230,16 @@ WD_check (workbook): the check of the 261013 results that fixed the weight
 decay at 0.1 (WEIGHT_DECAY_CHECK).
 
 Outputs (v4: PROJECT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261226_RRWaveNet_revised_ICML_fv\
-         261226_RRWaveNet_revised_ICML_fv_v4; one folder per processing: Processing_v3, Processing_261007)
-  Processing_{p}\full_wd5e-05\01_w10s_nonoverlap\{dataset}\Members\m0\   models, learning
+         261226_RRWaveNet_revised_ICML_fv_v4)
+  full_wd5e-05\01_w10s_nonoverlap\{dataset}\Members\m0\   models, learning
       curves, training audits and test predictions
-  Processing_{p}\full_wd5e-05\01_w10s_nonoverlap\{dataset}\Fold_Summaries\   per fold
-  Processing_{p}\Data_Quality\, Summary\ (tables, figures, workbook), run_manifest.json, code_version.json
-  Processing_{p}\Replaced_<date_time>\   results of an earlier version of this code, moved aside
+  full_wd5e-05\01_w10s_nonoverlap\{dataset}\Fold_Summaries\   per fold
+  Data_Quality\, Summary\ (tables, figures, workbook), run_manifest.json, code_version.json
+  Replaced_<date_time>\   results of an earlier version of this code, moved aside
 
 Run (GPU):                       python 261226_RRWaveNet_revised_ICML_fv_v4.py   (Spyder: runfile, no options:
-                                 both processings, CapnoBase / BIDMC / STEAM2; resume is on: stored folds
-                                 are kept, only the others are trained)
-One processing:                  --processing v3      or      --processing 261007
+                                 CapnoBase / BIDMC / STEAM2; resume is on: stored folds are kept, only the
+                                 others are trained)
 Train every fold again:          --no-resume
 Weight decay by hand:            --weight-decay 5e-5
 One dataset:                     --datasets capnobase
@@ -302,7 +303,7 @@ WORKSPACE = Path(r"D:\PPG2RSP_RRWaveNet_Inspired")
 # the other results there are left as they are.
 PARENT_ROOT = WORKSPACE / "261226_RRWaveNet_revised_ICML_fv"
 PROJECT_ROOT = PARENT_ROOT / NAME
-# Every result of this script is written under PROJECT_ROOT (v4: one folder per processing, PROCESSING_MODES).
+# Every result of this script is written under PROJECT_ROOT.
 DEFAULT_RESULTS_ROOT = PROJECT_ROOT
 # Results of 261007_RRWaveNet_Ensemble_NoEvent (temporal validation, weight
 # decay 5e-5) for the paired comparison; skipped when not found.
@@ -318,8 +319,8 @@ DATASET_CONFIGS = {
         ),
         "target_fs": 128,
         "default_fs": 125,
-        # Revised version: the processing of the earlier CapnoBase results (261013: adult_fixed_band).
-        "profile": "capnography_wide_rr",
+        # v4: the processing of 261007 (v3: capnography_wide_rr).
+        "profile": "adult_fixed_band",
     },
     "capnobase": {
         "label": "CapnoBase",
@@ -352,8 +353,8 @@ DATASET_CONFIGS = {
         # EEGLAB sessions (EEG.data, EEG.srate = 200 Hz, one channel labelled
         # PPG or RSP); default_fs is used only when a file has no srate.
         "default_fs": 200,
-        # v3: the processing of the 261013 STEAM2 results (261226_RRWaveNet_revised_ICML_fv: capnography_wide_rr).
-        "profile": "adult_belt_as_recorded",
+        # v4: the processing of 261007 (v3: adult_belt_as_recorded).
+        "profile": "adult_fixed_band",
     },
 }
 
@@ -371,26 +372,6 @@ EXCLUDED_SUBJECTS = {
 # v4: every dataset (v3: STEAM2 only).
 DEFAULT_DATASETS = ("capnobase", "bidmc", "steam2")
 DEFAULT_WINDOWS = ("w10s_nonoverlap",)
-# v4: the two data processings, each trained in its own folder of PROJECT_ROOT (--processing; both by default,
-# one after the other). The analysis profile of every dataset is set from the processing before its data are
-# read. CapnoBase has the same processing (capnography_wide_rr) in both, so it is trained in Processing_v3 only.
-PROCESSING_MODES = {
-    "v3": {
-        "folder": "Processing_v3",
-        "label": "v3 processing: STEAM2 adult_belt_as_recorded, CapnoBase and BIDMC capnography_wide_rr",
-        "profiles": {"capnobase": "capnography_wide_rr", "bidmc": "capnography_wide_rr",
-                     "steam2": "adult_belt_as_recorded"},
-        "datasets": ("capnobase", "bidmc", "steam2"),
-    },
-    "261007": {
-        "folder": "Processing_261007",
-        "label": "261007 processing: BIDMC and STEAM2 adult_fixed_band (CapnoBase as in v3, trained there)",
-        "profiles": {"capnobase": "capnography_wide_rr", "bidmc": "adult_fixed_band",
-                     "steam2": "adult_fixed_band"},
-        "datasets": ("bidmc", "steam2"),
-    },
-}
-DEFAULT_PROCESSING = ("v3", "261007")
 
 
 @dataclass(frozen=True)
@@ -430,8 +411,9 @@ WEIGHT_DECAY_CANDIDATES = (1e-2, 1e-1, 1.0)
 FIXED_WEIGHT_DECAY = WEIGHT_DECAY_261007
 # Revised version: the version of the results in PROJECT_ROOT (code_version.json); results of another version are
 # moved aside before training (fresh training).
-CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv_v4, training settings of 261007 (temporal validation, weight decay "
-                "5e-5 on every parameter), MAE issue subjects removed, processing v3 or 261007 (2026-12-28)")
+CODE_VERSION = ("261226_RRWaveNet_revised_ICML_fv_v4, training settings and processing of 261007 only (temporal "
+                "validation, weight decay 5e-5 on every parameter, adult_fixed_band for BIDMC and STEAM2), MAE "
+                "issue subjects removed, MAE from FFT rates (2026-12-28)")
 # The one model of a fold (m0; its seed is that of 261013's m0).
 SELECTION_MEMBER = 0
 LOSS_WEIGHTS = (0.45, 0.45, 0.10)
@@ -3802,7 +3784,8 @@ def summarize_subject_minutes(frame: pd.DataFrame) -> dict:
     summary["Ref_Valid_Ratio"] = float(len(valid) / len(frame))
     if valid.empty:
         return summary
-    error = valid["Pred_Wave_FFT_RR"] - valid["GT_Breath_Count"] * (60.0 / EVAL_WINDOW_SEC)
+    # v4: the ground truth is the FFT rate of the reference in the minute.
+    error = valid["Pred_Wave_FFT_RR"] - valid["Ref_RR_FFT"]
     summary.update(
         {
             "RR_MAE_Wave_FFT": _mean_or_nan(valid["AE_Wave_FFT"]),
@@ -3824,12 +3807,14 @@ def evaluate_subject_minutes(
     Minutes are non-overlapping 60 s slices of each contiguous run of
     reconstructed windows (overlap-add mean of the window outputs). Per minute:
 
-    * reference: with expert labels (CapnoBase) the labels are the ground
-      truth and a minute needs a valid reference, two labelled breaths and a
-      rate in band; otherwise the minute of the continuous reference must
-      pass the RRest agreement rule and the ground truth is the number of
-      breath onsets detected once on the continuous reference. Excluded
-      minutes keep a reason. Band and rate range follow the segment's profile;
+    * reference validity: with expert labels (CapnoBase) a minute needs a
+      valid reference, two labelled breaths and a rate in band; otherwise
+      the minute of the continuous reference must pass the RRest agreement
+      rule. Excluded minutes keep a reason. Band and rate range follow the
+      segment's profile;
+    * ground truth (v4): the FFT rate of the reference in the minute (largest
+      FFT peak within the profile's band, with its f/2, f/3 check), so the
+      error compares FFT rates only (GT_Breath_Count is kept for information);
     * breathing rate: largest FFT peak of the predicted waveform within the
       profile's rate band, after the profile's respiratory filter is applied
       to the whole run;
@@ -3841,7 +3826,6 @@ def evaluate_subject_minutes(
         return summarize_subject_minutes(pd.DataFrame()), pd.DataFrame()
 
     eval_len = int(round(EVAL_WINDOW_SEC * fs))
-    per_minute = 60.0 / EVAL_WINDOW_SEC
     rows = []
     for segment_id in sorted({int(item["segment_id"]) for item in metadata}):
         pred_series, true_series, coverage = reconstruct_segment(
@@ -3872,7 +3856,6 @@ def evaluate_subject_minutes(
                 # the profile's band. Without labels the agreement rule decides.
                 in_minute = (ref_breaths >= start) & (ref_breaths < end)
                 gt_count = int(in_minute.sum())
-                gt_rate = gt_count * per_minute
                 minute_labels = ref_breaths[in_minute]
                 label_rr = (
                     float(60.0 * fs / np.mean(np.diff(minute_labels)))
@@ -3934,13 +3917,11 @@ def evaluate_subject_minutes(
                         "Ref_RR_CtO": ref_rr_cto,
                         "Ref_RR_FFT": ref_rr_fft,
                         "Ref_RR_Label": label_rr,
-                        "GT_Source": "expert_labels"
-                        if reference["label_based"]
-                        else "detected_breaths",
+                        "GT_Source": "reference_fft",
                         "GT_Breath_Count": gt_count,
                         "Pred_Wave_FFT_RR": wave_fft,
-                        "AE_Wave_FFT": abs(wave_fft - gt_rate)
-                        if np.isfinite(wave_fft)
+                        "AE_Wave_FFT": abs(wave_fft - ref_rr_fft)
+                        if np.isfinite(wave_fft) and np.isfinite(ref_rr_fft)
                         else np.nan,
                         "Wave_PCC": safe_pcc(true_series[start:end], pred_series[start:end]),
                     }
@@ -3986,14 +3967,13 @@ MINUTE_KEY = ["Subject", "Segment_ID", "RR_Window_Start_Sec"]
 
 
 def scored_minutes(frame: pd.DataFrame) -> pd.DataFrame:
-    """Reference-valid minutes with the FFT rate error (breaths/min)."""
+    """Reference-valid minutes with the FFT rate error (breaths/min); v4: the
+    ground truth is the FFT rate of the reference (Ref_RR_FFT)."""
     if frame.empty:
         return frame.copy()
     valid = frame[frame["Ref_Valid"].astype(bool)].copy()
     valid["Subject"] = valid["Subject"].astype(str)
-    valid["GT_RR"] = pd.to_numeric(valid["GT_Breath_Count"], errors="coerce") * (
-        60.0 / EVAL_WINDOW_SEC
-    )
+    valid["GT_RR"] = pd.to_numeric(valid["Ref_RR_FFT"], errors="coerce")
     valid["FFT_RR"] = pd.to_numeric(valid["Pred_Wave_FFT_RR"], errors="coerce")
     valid["FFT_Error"] = valid["FFT_RR"] - valid["GT_RR"]
     valid["FFT_AE"] = valid["FFT_Error"].abs()
@@ -4288,7 +4268,6 @@ def build_manifest(
     window_specs: Sequence[WindowSpec],
     dataset_keys: Sequence[str],
     weight_decay_record: dict,
-    processing: str,
 ) -> dict:
     return {
         "script": str(Path(__file__).resolve()),
@@ -4358,13 +4337,16 @@ def build_manifest(
             "unit": f"complete {EVAL_WINDOW_SEC:g} s minutes with a valid reference",
             "rate_estimate": "largest FFT peak of the predicted waveform",
             "waveform_agreement": "Pearson r of predicted and target waveform per minute",
-            "ground_truth": "breaths detected on the reference in the minute (every dataset; no expert labels)",
+            "ground_truth": ("FFT rate of the reference in the minute (largest FFT peak within the band of the "
+                             "profile, capnography_wide_rr with the f/2, f/3 check); AE = |predicted FFT rate - "
+                             "reference FFT rate|"),
             "fft_metrics": list(SUMMARY_METRICS),
             "davies_mandic_2022": "mAE = median minute AE, mMAE = median subject MAE",
             "subjects_excluded": "the removed subjects (subjects_removed) are not read at all",
             "smart_fusion": "not used",
         },
-        "processing": f"{processing}: {PROCESSING_MODES[processing]['label']}",
+        "processing": ("v4: that of 261007 - BIDMC and STEAM2 adult_fixed_band (0.1-0.5 Hz, reference sign from the "
+                       "zero-lag correlation with the PPG), CapnoBase capnography_wide_rr"),
         "analysis_profiles": {
             DATASET_CONFIGS[key]["label"]: {
                 "profile": DATASET_CONFIGS[key]["profile"],
@@ -4533,7 +4515,8 @@ def epoch_limit(args: argparse.Namespace, variant: Variant) -> int:
 
 # Results of a run in PROJECT_ROOT (the code and other files there are never moved).
 RESULT_ITEMS = ("Data_Quality", "Summary")
-RESULT_PREFIXES = ("full_wd", "failed_members", "run_manifest")
+# v4: also the Processing_v3 / Processing_261007 folders of the earlier v4 (two processings).
+RESULT_PREFIXES = ("full_wd", "failed_members", "run_manifest", "Processing_")
 
 
 def start_fresh(results_root: Path) -> None:
@@ -4760,8 +4743,9 @@ def summarize_results(
             if not final.empty:
                 final["Window_Config"] = spec.name
                 final_frames.append(final)
-                rows.append((f"RRWaveNet: training settings of 261007 (temporal validation, weight decay "
-                             f"{weight_decay:g}), one model per fold, no ensemble", "final", final))
+                rows.append((f"RRWaveNet: training settings and processing of 261007 (temporal validation, "
+                             f"weight decay {weight_decay:g}), one model per fold, MAE from FFT rates", "final",
+                             final))
             reference = pd.DataFrame()
             if reference_root is not None and final_subjects:
                 ref_root = condition_root(reference_root, "full", spec, dataset_key)
@@ -4821,7 +4805,7 @@ def summarize_results(
     for name, frame in tables.items():
         frame.to_csv(summary_root / f"{name}.csv", index=False, encoding="utf-8-sig")
     excel_path = write_results_excel(
-        summary_root / f"{NAME}_{results_root.name}_results.xlsx",
+        summary_root / f"{NAME}_results.xlsx",
         {
             "Overall_mean_SD": mean_sd,
             "Overall_FFT_Davies": overall,
@@ -4835,8 +4819,8 @@ def summarize_results(
     if overall.empty:
         print("\nNo complete fold to summarize yet.")
         return
-    print(f"\n{results_root.name}: weight decay {weight_decay:g} and temporal validation (261007); one model per "
-          "fold. Removed subjects: "
+    print(f"\nTraining settings and processing of 261007 (weight decay {weight_decay:g}, temporal validation); "
+          "one model per fold; MAE = |FFT rate of the output - FFT rate of the reference|. Removed subjects: "
           + "; ".join(f"{DATASET_CONFIGS[key]['label']} {', '.join(EXCLUDED_SUBJECTS.get(key, ())) or 'none'}"
                       for key in dataset_keys))
     print("\nFFT and Davies & Mandic metrics (breaths/min; mean ± SD, medians with IQR; PCC = waveform r):")
@@ -4877,18 +4861,11 @@ def parse_shard(value: Optional[str]) -> Tuple[int, int]:
     return index, count
 
 
-def apply_processing(mode: str) -> None:
-    """v4: the analysis profile of every dataset from the processing (PROCESSING_MODES)."""
-    for key, profile in PROCESSING_MODES[mode]["profiles"].items():
-        DATASET_CONFIGS[key]["profile"] = profile
-
-
 def run_experiment(args: argparse.Namespace) -> None:
-    """v4: every processing of --processing in its own folder of the results root, one after the other."""
-    global VAL_WINDOW_RATIO
+    global VARIANTS, VAL_WINDOW_RATIO
     VAL_WINDOW_RATIO = float(args.val_window_ratio)
-    base_root = Path(args.results_root).resolve()
-    base_root.mkdir(parents=True, exist_ok=True)
+    results_root = Path(args.results_root).resolve()
+    results_root.mkdir(parents=True, exist_ok=True)
     if args.capnobase_path:
         DATASET_CONFIGS["capnobase"]["data_path"] = str(args.capnobase_path)
     if args.bidmc_path:
@@ -4898,10 +4875,10 @@ def run_experiment(args: argparse.Namespace) -> None:
     if args.steam2_rsp_dir:
         DATASET_CONFIGS["steam2"]["rsp_dir"] = str(args.steam2_rsp_dir)
     if args.inspect_capnobase:
-        inspect_capnobase(base_root)
+        inspect_capnobase(results_root)
         return
     if args.inspect_steam2:
-        inspect_steam2(base_root)
+        inspect_steam2(results_root)
         return
     if args.threads:
         torch.set_num_threads(int(args.threads))
@@ -4913,34 +4890,9 @@ def run_experiment(args: argparse.Namespace) -> None:
         f"cuda:{args.gpu}" if torch.cuda.is_available() and not args.force_cpu else "cpu"
     )
     window_specs = [spec for spec in WINDOW_SPECS if spec.name in args.windows]
+    dataset_keys = [key for key in DATASET_ORDER if key in args.datasets]
     shard_index, shard_count = parse_shard(args.shard)
-    for mode in args.processing:
-        apply_processing(mode)
-        results_root = base_root / PROCESSING_MODES[mode]["folder"]
-        wanted = [key for key in DATASET_ORDER if key in args.datasets]
-        dataset_keys = [key for key in wanted if key in PROCESSING_MODES[mode]["datasets"]]
-        print(f"\n===== Processing {mode}: {PROCESSING_MODES[mode]['label']}\n      results: {results_root}")
-        elsewhere = [DATASET_CONFIGS[key]["label"] for key in wanted if key not in dataset_keys]
-        if elsewhere:
-            print(f"{', '.join(elsewhere)}: the same processing as in Processing_v3, trained there (not here).")
-        if not dataset_keys:
-            continue
-        results_root.mkdir(parents=True, exist_ok=True)
-        run_processing(args, mode, results_root, device, window_specs, dataset_keys, shard_index, shard_count)
 
-
-def run_processing(
-    args: argparse.Namespace,
-    mode: str,
-    results_root: Path,
-    device: torch.device,
-    window_specs: Sequence[WindowSpec],
-    dataset_keys: Sequence[str],
-    shard_index: int,
-    shard_count: int,
-) -> None:
-    """Training and summary of one processing (the code of v3's run_experiment)."""
-    global VARIANTS
     if args.dry_run:
         for spec in window_specs:
             for dataset_key in dataset_keys:
@@ -4969,8 +4921,7 @@ def run_processing(
     }
     VARIANTS = build_variants((weight_decay,))
     variants = list(VARIANTS.values())
-    manifest = build_manifest(args, results_root, device, variants, window_specs, dataset_keys, weight_decay_record,
-                              mode)
+    manifest = build_manifest(args, results_root, device, variants, window_specs, dataset_keys, weight_decay_record)
     manifest_name = "run_manifest.json" if shard_count == 1 else f"run_manifest_shard{shard_index}.json"
     (results_root / manifest_name).write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False, default=_json_default),
@@ -4982,11 +4933,11 @@ def run_processing(
             f"{count_parameters(variant.options.build())} parameters"
         )
     print(
-        f"Temporal validation (last {VAL_WINDOW_RATIO:.0%} of every training subject, 261007); weight decay "
-        f"{weight_decay:g} on every parameter ({weight_decay_record.get('Source', '')}); one model per fold "
-        f"(no ensemble); processing {mode}: "
+        f"Temporal validation (last {VAL_WINDOW_RATIO:.0%} of every training subject) and weight decay "
+        f"{weight_decay:g} on every parameter ({weight_decay_record.get('Source', '')}), as 261007; one model "
+        "per fold (no ensemble); processing of 261007: "
         + ", ".join(f"{DATASET_CONFIGS[key]['label']} {DATASET_CONFIGS[key]['profile']}" for key in dataset_keys)
-        + f"; device={device}"
+        + f"; MAE from FFT rates (output vs reference); device={device}"
     )
 
     if not args.summary_only:
@@ -5094,13 +5045,6 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default=VAL_WINDOW_RATIO,
         help="Share of every training subject's kept windows (its last part) used for validation "
              "(default %(default)s, as 261007).",
-    )
-    parser.add_argument(
-        "--processing",
-        nargs="+",
-        choices=list(PROCESSING_MODES),
-        default=list(DEFAULT_PROCESSING),
-        help="Data processing(s), each in its own results folder (default: both, v3 first).",
     )
     parser.add_argument(
         "--reference-root",
