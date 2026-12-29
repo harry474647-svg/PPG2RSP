@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""261229_RRWaveNet_fv: the proposed RRWaveNet trained again (LOSOCV, every subject) under the conditions of the
+r"""Proposed_Model_fv: the proposed RRWaveNet trained again (LOSOCV, every subject) under the conditions of the
 comparison - no data selection: every 10 s window of every recording for training, validation and test, as the Deep
 Corr-Encoder of 261229_DeepCorrEncoder_fv and RespDiff - with everything else of its training kept. Two conditions of
 the BIDMC and STEAM2 training target, each in its own folder: A (main) polarity as recorded, B polarity aligned to the
@@ -29,18 +29,18 @@ A / B (BIDMC and STEAM2 only; CapnoBase is the same in both)
      PPG (the v16 rule of 261013 for BIDMC; the Deep Corr-Encoder aligns its target the same way)    seed 0
   B is trained on BIDMC and STEAM2 only (B_DATASETS): its CapnoBase would be the run of A seed 0 again (same
   processing, same seed); the comparison takes CapnoBase of B from A seed 0.
-Outputs (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261229_RRWaveNet_fv), the layout of v6 in each folder:
+Outputs (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\Proposed_Model_fv), the layout of v6 in each folder:
   A_as_recorded\       full_wd5e-05\01_w10s_nonoverlap\{Dataset}\Members\m{k}\ (Models, Predictions,
                        Learning_Curves, Training_Audits), Fold_Summaries\{subject}_m{k}_*; Data_Quality\ (every
                        window Kept / Train_OK = 1), Summary\, Summary_m1\, Summary_m2\, run_manifest[_mk].json,
                        failed_members[_mk].csv, code_version.json
   B_polarity_aligned\  the same for seed 0 (BIDMC, STEAM2)
-  {folder}\261229_RRWaveNet_fv_provenance.json   settings, changes, codes (SHA-256), every run with its times
+  {folder}\Proposed_Model_fv_provenance.json   settings, changes, codes (SHA-256), every run with its times
 Resume: run again; finished folds are kept and an interrupted fold continues from its last epoch (v6). A run that
 fails is printed and the next run is started; the failed runs are listed at the end.
 Run (GPU; about 8 h per run of every dataset; Spyder: runfile, no options needed):
-  python 261229_RRWaveNet_fv.py                     A0, B0, A1, A2
-  python 261229_RRWaveNet_fv.py --runs A0 B0        some runs only
+  python Proposed_Model_fv.py                     A0, B0, A1, A2
+  python Proposed_Model_fv.py --runs A0 B0        some runs only
 Other options are passed to the RRWaveNet part of v6 (e.g. --capnobase-path, --gpu). 261228_ICML_Comparison_v6.py
 must be in the same folder; its data paths are used.
 """
@@ -57,7 +57,7 @@ from typing import List, Optional, Sequence
 
 import torch
 
-NAME = "261229_RRWaveNet_fv"
+NAME = "Proposed_Model_fv"
 RR_SCRIPT = "261228_ICML_Comparison_v6.py"
 OUTPUT_ROOT = Path(r"D:\PPG2RSP_RRWaveNet_Inspired") / NAME
 CAPNOBASE_PROFILE = "capnography_wide_rr"
