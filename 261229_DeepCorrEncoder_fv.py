@@ -1,42 +1,48 @@
 # -*- coding: utf-8 -*-
 r"""261229_DeepCorrEncoder_fv: the Deep Corr-Encoder of 261106_DeepCorrencoder_PaperStyle_Final trained again (LOSOCV,
-every subject) without its window quality check, so that it is trained, validated and tested on every 10 s window of
-the recordings as the other models; its test outputs are saved for the common evaluation of the models.
+every subject) on the data as RespDiff prepares them (261126_RespDiff_Official_AllDatasets_Epoch100), so that every
+model uses one preprocessing and one data selection; test outputs saved for the common evaluation.
 
-What changes (nothing else)
----------------------------
-* 261106 keeps a 10 s window (training, validation and test) only when check_quality_real_world passes: the target is
-  periodic (autocorrelation peak >= 0.2 at 1.5-10 s) and the 0.1-0.5 Hz PPG - the model input - and the
-  polarity-aligned target correlate with r >= QUALITY_MIN_CORR (0.03). That chooses windows with the reference, where
-  the input already follows it. Here the check is not applied: every window (10 s, stride 10 s) is kept
-  (Run_Settings.json: Quality_Min_Corr "not applied");
-* everything else is the 261106 code, unchanged and run as it is (this file only sets its globals): the data loaders,
-  the preprocessing (PPG polarity by skewness, 0.1-0.5 Hz band, the target polarity aligned to the PPG per recording by
-  align_phase_only), the model (01_low: 0.1-0.5 Hz PPG input), the validation subjects, the training (seed 42, epochs,
-  early stopping, loss, AMP), its own metrics and figures;
-* results in their own folder (default D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All\
-  261229_DeepCorrEncoder_fv), never mixed with the run of 261106 in ...\Deep_Correncoder (models trained on the checked
-  windows).
+The data (RespDiff, its own functions load_dataset and stack_scaled are called; nothing of it is changed)
+----------------------------------------------------------------------------------------------------------
+* recordings: CapnoBase PPG and CO2 capnogram, BIDMC PPG and impedance, STEAM2 PPG and belt (sessions split at their
+  boundary events, every piece a recording); no labels, no artifact spans, no quality check: every recording and every
+  segment is used; a missing sample (NaN) interpolated linearly;
+* PPG and respiratory signal resampled to 30 Hz (scipy.signal.resample); the respiratory signal low-pass filtered
+  (Butterworth order 8, 1 Hz, filtfilt), polarity and timing as recorded; the PPG not filtered;
+* non-overlapping 5 s segments (150 samples); per segment min-max: PPG to [-1, 1], respiratory signal to [0, 1] (a
+  constant segment to the lower bound).
 
-Outputs (under --output-root)
------------------------------
-  {Dataset}\Models, Learning_Curves, Waveform_Comparison_30sec, Metrics, Processed_Subject_Cache   (the 261106 code)
-  Combined_Metrics\LOSO_CorrEncoder_Ablation_AllDatasets_*.csv                                        (the 261106 code)
-  {Dataset}\Test_Outputs\{subject}_test_outputs.npz: the stored model of the fold on every 10 s window of the held-out
-      subject (its test prediction of 261106); per recording i (STEAM2: session piece, in the order 261106 stacks them)
-      part{i}_prediction, part{i}_reference (the 0.1-0.5 Hz target with its polarity as recorded: the alignment of
-      261106 undone), part{i}_reference_ce (the target of 261106, polarity aligned to the PPG), part{i}_qc_261106
-      (whether the check of 261106 would have kept the window; not used here), part{i}_start (first sample of the
-      window in the recording at 125 Hz); recordings, signs, fs, checkpoint, checkpoint_signature
-  {Dataset}\Test_Outputs\Test_Outputs_Summary.csv, Combined_Metrics\Test_Outputs_Summary_AllDatasets.csv
-  261229_DeepCorrEncoder_fv_provenance.json: the codes (SHA-256), settings, device, versions, time
+What changes from 261106 (the data only)
+----------------------------------------
+  261106: 125 Hz, 10 s windows; PPG flipped by its skewness, band-passed 0.1-0.5 Hz (the model input "low"), z-scored
+          per window (clipped at +-5); target band-passed 0.1-0.5 Hz, flipped per recording to correlate positively
+          with the PPG, z-scored per window; a window kept only when its target is periodic and correlates with the
+          PPG input (r >= 0.03); a missing sample set to the median
+  here:   the RespDiff data above, every segment, as they are (no z-scoring, no flip, no band-pass, no check)
+  The 261106 code is loaded and run as it is; this file only gives it these data (its load_dataset and
+  build_split_arrays replaced) and sets its window globals (5 s, 30 Hz; its own 30 s segment metrics: 6 segments).
+Not changed: the model (CorrEncoderNet 01_low, 120,209 parameters, its layers and kernel sizes in samples: at 30 Hz
+they span about 4 times the time they span at 125 Hz), the loss, AdamW (learning rate 2e-4, weight decay 5e-4),
+ReduceLROnPlateau, up to 200 epochs with early stopping (patience 40), batch 32 with subject-balanced sampling, input
+noise, AMP, the validation subjects (12%, at least 3), seed 42, its own metrics and figures, its resume.
 
-Resume: a stopped run is continued by running it again (the folds done are kept: the resume of 261106 with its
-settings record); --rerun trains every fold again.
+Outputs (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All\261229_DeepCorrEncoder_fv)
+  {Dataset}\Models, Learning_Curves, Waveform_Comparison_30sec, Metrics            (the 261106 code)
+  Combined_Metrics\LOSO_CorrEncoder_Ablation_AllDatasets_*.csv                       (the 261106 code)
+  {Dataset}\Predictions\{subject}_test_outputs.npz    held-out subject, 30 Hz: segment_output (segments x 150, the
+      model output), per recording i recording{i}_output (its segments joined, not filtered), recording{i}_reference
+      and recording{i}_ppg (as RespDiff stores them: scaled segments joined), recording_names, segment_counts,
+      checkpoint_signature (the same layout as 261229_RRWaveNet_fv)
+  {Dataset}\Fold_Results\{subject}.json               epochs, training time, segments, parameters
+  Combined_Metrics\Folds_AllDatasets.csv, 261229_DeepCorrEncoder_fv_provenance.json
 
-Run (GPU; about as long as the 261106 run, a few hours; Spyder: runfile, no options needed):
+Resume: run again; the folds done are kept (the resume of 261106 with its settings record; results made with other
+settings are moved to Replaced_<time> by it); --rerun trains every fold again.
+Run (GPU; Spyder: runfile, no options needed):
   python 261229_DeepCorrEncoder_fv.py [--output-root ...] [--datasets steam2 bidmc capnobase] [--rerun]
-The 261106 code (261106_DeepCorrencoder_PaperStyle_Final.py) must be in the same folder; its data paths are used.
+261106_DeepCorrencoder_PaperStyle_Final.py and 261126_RespDiff_Official_AllDatasets_Epoch100.py must be in the same
+folder; the data paths of the RespDiff code are used.
 """
 import argparse
 import hashlib
@@ -44,7 +50,6 @@ import importlib.util
 import json
 import platform
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -55,11 +60,13 @@ import torch
 
 NAME = "261229_DeepCorrEncoder_fv"
 CE_SCRIPT = "261106_DeepCorrencoder_PaperStyle_Final.py"
+RD_SCRIPT = "261126_RespDiff_Official_AllDatasets_Epoch100.py"
 OUTPUT_ROOT = Path(r"D:\PPG2RSP_RRWaveNet_Inspired\261106_DeepCorrencoder_PaperStyle_All") / NAME
-FEATURES = ("low",)  # the model of 261106: 01_low (0.1-0.5 Hz PPG input)
-DATASETS = ("steam2", "bidmc", "capnobase")
-OUTPUT_FOLDER = "Test_Outputs"
-NOT_APPLIED = "not applied (261229_DeepCorrEncoder_fv: every window kept)"
+FEATURES = ("low",)  # the model of 261106: 01_low (its single input channel; here the RespDiff PPG segment)
+DATASETS = ("steam2", "bidmc", "capnobase")  # the order of 261106
+METRIC_SEGMENT_SEC = 30.0  # the segments of the 261106 metrics (30 s)
+PREPROCESSING = ("261126_RespDiff_Official_AllDatasets_Epoch100 load_dataset + stack_scaled: 30 Hz, 5 s segments, "
+                 "respiratory 1 Hz low-pass, PPG [-1, 1], respiratory [0, 1] per segment, every segment")
 HERE = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
 THIS_FILE = Path(__file__).resolve() if "__file__" in globals() else HERE / f"{NAME}.py"
 
@@ -69,156 +76,142 @@ def sha256(path: Path) -> str:
 
 
 def file_signature(path: Path) -> str:
-    """Size and modification time of a file (the common evaluation can check the outputs against the stored model)."""
     stat = Path(path).stat()
     return f"{stat.st_size}:{int(stat.st_mtime)}"
 
 
-def load_ce():
-    """The 261106 code as a module; its quality check replaced by one that keeps every window."""
-    script = HERE / CE_SCRIPT
-    if not script.is_file():
-        raise FileNotFoundError(f"{CE_SCRIPT} not found next to {THIS_FILE.name}")
-    spec = importlib.util.spec_from_file_location("ce_261106_fv", str(script))
-    ce = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ce
-    spec.loader.exec_module(ce)
-    ce.original_check_quality_real_world = ce.check_quality_real_world
-    ce.original_quality_min_corr = ce.QUALITY_MIN_CORR
-
-    def keep_every_window(x_low, y_true, fs):
-        del x_low, y_true, fs
-        return True
-
-    ce.check_quality_real_world = keep_every_window
-    ce.QUALITY_MIN_CORR = NOT_APPLIED  # recorded in Run_Settings.json; the check is not called
-    return ce, script
+def load_module(name: str, filename: str):
+    path = HERE / filename
+    if not path.is_file():
+        raise FileNotFoundError(f"{filename} not found next to {THIS_FILE.name}")
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-def recompute(ce, key: str) -> Dict[str, dict]:
-    """Every recording of a dataset preprocessed again by the 261106 code (every window kept), with the verdict its
-    quality check would have given each window and the sign its align_phase_only gave the target:
-    {cache file name: {"piece", "low", "y", "qc", "sign", "fs"}} in the order its loader reads them."""
-    prepare, align, keep = ce.preprocess_subject_windows, ce.align_phase_only, ce.check_quality_real_world
-    check = ce.original_check_quality_real_world
-    state: Dict[str, object] = {"sign": 1.0, "qc": [], "cache": ""}
-    found: Dict[str, dict] = {}
-
-    def check_recorded(x_low, y_true, fs):
-        ce.QUALITY_MIN_CORR = ce.original_quality_min_corr
-        try:
-            state["qc"].append(bool(check(x_low, y_true, fs)))
-        finally:
-            ce.QUALITY_MIN_CORR = NOT_APPLIED
-        return True
-
-    def align_recorded(ppg_ref, target_sig):
-        out = align(ppg_ref, target_sig)
-        base = np.asarray(ce.sanitize_signal(target_sig))[: len(out)]
-        state["sign"] = -1.0 if np.any(base) and np.array_equal(out, -base) else 1.0
-        return out
-
-    def prepare_all(dataset_key, subject, ppg_raw, target_raw, fs, cache_dir):
-        del cache_dir  # an empty folder: every recording is preprocessed again
-        state["sign"], state["qc"] = 1.0, []
-        data = prepare(dataset_key, subject, ppg_raw, target_raw, fs, state["cache"])
-        if data is not None:
-            found[Path(ce.get_cache_path(str(state["cache"]), dataset_key, subject)).name] = {
-                "piece": str(subject), "low": np.asarray(data["low"], np.float32),
-                "y": np.asarray(data["y"], np.float32), "qc": np.asarray(state["qc"], dtype=bool),
-                "sign": float(state["sign"]), "fs": int(data["fs"])}
-        return None
-
-    with tempfile.TemporaryDirectory() as scratch:
-        state["cache"] = scratch
-        ce.preprocess_subject_windows, ce.align_phase_only, ce.check_quality_real_world = (
-            prepare_all, align_recorded, check_recorded)
-        try:
-            ce.load_dataset(key, {"cache": scratch})
-        finally:
-            ce.preprocess_subject_windows, ce.align_phase_only, ce.check_quality_real_world = prepare, align, keep
-    return found
+def load_modules():
+    """(the 261106 code, the RespDiff code), unchanged."""
+    return load_module("ce_261106_fv", CE_SCRIPT), load_module("rd_261126_fv", RD_SCRIPT)
 
 
-def predict(ce, model: torch.nn.Module, low: np.ndarray) -> np.ndarray:
-    """The test prediction of train_one_model of 261106: input z-scored per window and clipped at INPUT_CLIP_VALUE,
-    batches of BATCH_SIZE, AMP on the GPU."""
-    inputs = ce.to_channel_tensor(ce.instance_zscore_normalize(low, clip_value=ce.INPUT_CLIP_VALUE))
-    outputs = []
-    model.eval()
-    with torch.no_grad():
-        for start in range(0, len(inputs), int(ce.BATCH_SIZE)):
-            with ce.autocast_context():
-                pred = model(inputs[start:start + int(ce.BATCH_SIZE)].to(ce.device), None)
-            outputs.append(pred.squeeze(1).float().cpu().numpy())
-    return np.concatenate(outputs, axis=0) if outputs else np.zeros((0, low.shape[1]), np.float32)
+def respdiff_data(rd, key: str) -> Dict[str, dict]:
+    """{subject: names and segment counts of its recordings, PPG and respiratory segments}: the 5 s segments of the
+    RespDiff code (load_dataset) scaled as it scales them (stack_scaled), recordings in its order."""
+    data = {}
+    for subject, recordings in rd.load_dataset(key).items():
+        ppg, resp, constant = rd.stack_scaled(recordings)
+        data[str(subject)] = {"names": [str(r["name"]) for r in recordings],
+                              "counts": [int(len(r["ppg"])) for r in recordings],
+                              "ppg": np.asarray(ppg, dtype=np.float32), "resp": np.asarray(resp, dtype=np.float32),
+                              "constant": int(constant)}
+    return data
 
 
-def write_test_outputs(ce, key: str, root: Path) -> List[dict]:
-    """The stored model of every fold on every window of its held-out subject (Test_Outputs)."""
-    label = ce.DATASET_CONFIGS[key]["save_name"]
-    folder = root / label
-    out = folder / OUTPUT_FOLDER
-    out.mkdir(parents=True, exist_ok=True)
-    config = next(c for c in ce.MODEL_CONFIGS if tuple(c["feature_keys"]) == FEATURES)
-    print(f"\n{label}: test outputs of the stored models on every window", flush=True)
-    found = recompute(ce, key)
-    subjects: Dict[str, List[str]] = {}
-    for name, item in found.items():
-        subject = item["piece"].split("__")[0] if key == "steam2" else item["piece"]
-        subjects.setdefault(subject, []).append(name)
-    rows, model = [], None
-    for subject, names in subjects.items():
-        safe = ce.safe_tag(subject)
-        checkpoint = folder / "Models" / f"{safe}_{config['name']}_best.pth"
-        row = {"Dataset": label, "Subject": subject, "Recordings": len(names), "Checkpoint": str(checkpoint)}
-        if not checkpoint.is_file():
-            rows.append({**row, "Status": "no stored model of this fold"})
-            continue
-        bad = []
-        for name in names:  # the windows equal the training cache of this run (same data and preprocessing)
-            cache = folder / "Processed_Subject_Cache" / name
-            if not cache.is_file():
-                bad.append(f"{name}: not in the training cache")
-                continue
-            with np.load(cache, allow_pickle=False) as stored:
-                same = all(np.asarray(stored[k]).shape == found[name][k].shape
-                           and np.allclose(stored[k], found[name][k], rtol=1e-4, atol=1e-5) for k in ("low", "y"))
-            if not same:
-                bad.append(f"{name}: its windows differ from the training cache")
-        if bad:
-            rows.append({**row, "Status": "left out: " + "; ".join(bad)})
-            print(f"  {label} {subject}: left out ({'; '.join(bad)})", flush=True)
-            continue
-        if model is None:
-            model = ce.build_model_from_config(config)[0].to(ce.device)
-        model.load_state_dict(torch.load(str(checkpoint), map_location=ce.device))
-        pred = predict(ce, model, np.concatenate([found[n]["low"] for n in names], axis=0))
-        arrays, offset = {}, 0
-        for i, name in enumerate(names):
-            item = found[name]
-            count = len(item["low"])
-            arrays[f"part{i}_prediction"] = pred[offset:offset + count].astype(np.float32)
-            arrays[f"part{i}_reference"] = (item["y"] * item["sign"]).astype(np.float32)
-            arrays[f"part{i}_reference_ce"] = item["y"]
-            arrays[f"part{i}_qc_261106"] = item["qc"]
-            arrays[f"part{i}_start"] = (np.arange(count) * int(round(ce.STRIDE_SEC * item["fs"]))).astype(np.int64)
-            offset += count
-        np.savez_compressed(out / f"{safe}_test_outputs.npz", fs=np.asarray(float(found[names[0]]["fs"])),
-                            recordings=np.asarray([found[n]["piece"] for n in names]),
-                            signs=np.asarray([found[n]["sign"] for n in names]),
-                            checkpoint=np.asarray(str(checkpoint)),
-                            checkpoint_signature=np.asarray(file_signature(checkpoint)), **arrays)
-        qc = np.concatenate([found[n]["qc"] for n in names])
-        rows.append({**row, "Status": "done", "Windows": int(len(qc)),
-                     "Windows_The_261106_Check_Would_Drop": int((~qc).sum()),
-                     "Recordings_Target_Flipped_By_261106": int(sum(found[n]["sign"] < 0 for n in names))})
-    pd.DataFrame(rows).to_csv(out / "Test_Outputs_Summary.csv", index=False, encoding="utf-8-sig")
-    done = [r for r in rows if r.get("Status") == "done"]
-    print(f"  {label}: {len(done)} of {len(rows)} subjects; {sum(r['Windows'] for r in done)} windows "
-          f"({sum(r['Windows_The_261106_Check_Would_Drop'] for r in done)} of them dropped by the check of 261106)",
-          flush=True)
-    return rows
+def save_test_outputs(path: Path, item: dict, prediction: np.ndarray, fs: int, segment_sec: float, **extra) -> None:
+    """The outputs of a held-out subject (the same file layout for every model of the common evaluation)."""
+    arrays, offset = {}, 0
+    for i, count in enumerate(item["counts"]):
+        part = slice(offset, offset + count)
+        arrays[f"recording{i}_output"] = np.asarray(prediction[part], dtype=np.float32).reshape(-1)
+        arrays[f"recording{i}_reference"] = item["resp"][part].reshape(-1)
+        arrays[f"recording{i}_ppg"] = item["ppg"][part].reshape(-1)
+        offset += count
+    if offset != len(prediction):
+        raise RuntimeError(f"{path.name}: {len(prediction)} outputs for {offset} segments")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, recording_names=np.asarray(item["names"]), segment_counts=np.asarray(item["counts"]),
+                        segment_output=np.asarray(prediction, dtype=np.float32), fs=np.asarray(fs),
+                        segment_sec=np.asarray(segment_sec), **{k: np.asarray(v) for k, v in extra.items()}, **arrays)
+
+
+def configure(ce, rd) -> Dict[str, Dict[str, dict]]:
+    """The 261106 code given the RespDiff data: its load_dataset, build_split_arrays, metric functions (fs), settings
+    record and train_one_model (outputs saved) replaced or wrapped; its window globals set. Returns the data read."""
+    fs, segment_sec = int(rd.FS), float(rd.SEGMENT_SEC)
+    data: Dict[str, Dict[str, dict]] = {}
+
+    def load_dataset(dataset_key, dirs):
+        del dirs  # no cache: the RespDiff data are read once per run
+        print(f"\nLoading dataset: {ce.DATASET_CONFIGS[dataset_key]['label']} (RespDiff preprocessing)", flush=True)
+        if dataset_key not in data:
+            data[dataset_key] = respdiff_data(rd, dataset_key)
+        return {subject: {"low": item["ppg"], "y": item["resp"], "fs": fs}
+                for subject, item in data[dataset_key].items()}
+
+    def build_split_arrays(subject_data, subjects, feature_keys, return_subject_ids=False):
+        """The arrays of 261106 (primary input, no auxiliary input, target, subject ids) without its z-scoring: the
+        segments as RespDiff scales them."""
+        if tuple(feature_keys) != FEATURES:
+            raise ValueError(f"{NAME} trains the model {FEATURES} only, not {feature_keys}")
+        used = [subject for subject in subjects if len(subject_data[subject]["y"])]
+        if not used:
+            raise RuntimeError(f"No samples found for subjects: {subjects}")
+        primary = np.concatenate([subject_data[s]["low"] for s in used], axis=0).astype(np.float32)
+        y = np.concatenate([subject_data[s]["y"] for s in used], axis=0).astype(np.float32)
+        ids = np.repeat(np.asarray(used), [len(subject_data[s]["y"]) for s in used]) if return_subject_ids else None
+        return primary, None, y, ids
+
+    evaluate_segments, evaluate_overall = ce.evaluate_30sec_segments, ce.evaluate_overall
+
+    def evaluate_30sec_segments(pred_windows, true_windows, fs_metric=fs):
+        return evaluate_segments(pred_windows, true_windows, fs=fs_metric)
+
+    def evaluate_overall_fs(pred_windows, true_windows, fs_metric=fs):
+        return evaluate_overall(pred_windows, true_windows, fs=fs_metric)
+
+    settings_record = ce.run_settings_record
+
+    def run_settings_record(dataset_key):
+        record = settings_record(dataset_key)
+        record["Preprocessing"] = PREPROCESSING
+        return record
+
+    train_one_model = ce.train_one_model
+
+    def train_and_save(config, dataset_key, test_subj, train_subjs, val_subjs, subject_data, dirs):
+        started = time.time()
+        output = train_one_model(config, dataset_key, test_subj, train_subjs, val_subjs, subject_data, dirs)
+        seconds = time.time() - started
+        item = data[dataset_key][test_subj]
+        if not np.array_equal(np.asarray(output["true"], dtype=np.float32), item["resp"]):
+            raise RuntimeError(f"{test_subj}: the test targets are not the RespDiff segments")
+        label = ce.DATASET_CONFIGS[dataset_key]["save_name"]
+        tag = ce.safe_tag(test_subj)
+        checkpoint = Path(dirs["models"]) / f"{tag}_{config['name']}_best.pth"
+        root = Path(dirs["root"])
+        save_test_outputs(root / "Predictions" / f"{tag}_test_outputs.npz", item, np.asarray(output["pred"]), fs,
+                          segment_sec, checkpoint=str(checkpoint), checkpoint_signature=file_signature(checkpoint))
+        summary = {
+            "Dataset": label, "Subject": test_subj, "Model": config["name"], "Seed": 42,
+            "N_Params": int(output["trainable_params"]), "Epochs_Run": len(output["train_losses"]),
+            "Best_Val_Loss": float(output["best_val_loss"]), "Training_Seconds": seconds,
+            "Train_Subjects": len(train_subjs), "Val_Subjects": " ".join(val_subjs),
+            "Train_Segments": int(sum(len(subject_data[s]["y"]) for s in train_subjs)),
+            "Val_Segments": int(sum(len(subject_data[s]["y"]) for s in val_subjs)),
+            "Test_Segments": int(len(item["resp"])), "Test_Recordings": len(item["names"]),
+            "Test_Constant_Segments": item["constant"], "Device": str(ce.device), "Checkpoint": str(checkpoint),
+            "Preprocessing": PREPROCESSING,
+        }
+        (root / "Fold_Results").mkdir(parents=True, exist_ok=True)
+        (root / "Fold_Results" / f"{tag}.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        return output
+
+    ce.load_dataset = load_dataset
+    ce.build_split_arrays = build_split_arrays
+    ce.evaluate_30sec_segments = evaluate_30sec_segments
+    ce.evaluate_overall = evaluate_overall_fs
+    ce.run_settings_record = run_settings_record
+    ce.train_one_model = train_and_save
+    ce.WIN_SEC = ce.STRIDE_SEC = segment_sec
+    ce.FS_METRIC = fs
+    ce.SEGMENT_WINDOWS = int(round(METRIC_SEGMENT_SEC / segment_sec))
+    ce.SEGMENT_SEC = ce.WIN_SEC * ce.SEGMENT_WINDOWS
+    ce.QUALITY_MIN_CORR = "not applied (every RespDiff segment)"
+    for cfg in ce.DATASET_CONFIGS.values():
+        cfg["target_fs"] = fs
+    return data
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
@@ -233,32 +226,30 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     args = parse_args(argv)
     root = Path(args.output_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    ce, script = load_ce()
+    ce, rd = load_modules()
+    configure(ce, rd)
     ce.SAVE_ROOT = str(root)
     ce.ACTIVE_DATASETS = [k for k in DATASETS if k in args.datasets]
     ce.RESUME = not args.rerun
-    print(f"{NAME}: {script.name} without its window quality check (every 10 s window); results under {root}; "
-          f"device {ce.device}", flush=True)
+    print(f"{NAME}: the model of {CE_SCRIPT} on the RespDiff data ({rd.FS} Hz, {rd.SEGMENT_SEC} s segments); results "
+          f"under {root}; device {ce.device}", flush=True)
     started = time.time()
     ce.set_seed()
-    ce.ce_main()  # the training and metrics of 261106, every window kept
-    trained = time.time()
+    ce.ce_main()  # the LOSOCV training, metrics and figures of 261106
     rows: List[dict] = []
     for key in ce.ACTIVE_DATASETS:
-        try:
-            rows += write_test_outputs(ce, key, root)
-        except Exception as exc:  # the other datasets are still written
-            print(f"{key}: test outputs not written ({type(exc).__name__}: {exc})", flush=True)
-            rows.append({"Dataset": ce.DATASET_CONFIGS[key]["save_name"], "Subject": "", "Status": f"failed: {exc!r}"})
+        for path in sorted((root / ce.DATASET_CONFIGS[key]["save_name"] / "Fold_Results").glob("*.json")):
+            rows.append(json.loads(path.read_text(encoding="utf-8")))
     combined = root / "Combined_Metrics"
     combined.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rows).to_csv(combined / "Test_Outputs_Summary_AllDatasets.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(rows).to_csv(combined / "Folds_AllDatasets.csv", index=False, encoding="utf-8-sig")
     provenance = {
         "code": THIS_FILE.name, "code_sha256": sha256(THIS_FILE) if THIS_FILE.is_file() else "",
-        "ce_code": str(script), "ce_code_sha256": sha256(script), "change": "window quality check not applied",
+        "ce_code": CE_SCRIPT, "ce_code_sha256": sha256(HERE / CE_SCRIPT),
+        "respdiff_code": RD_SCRIPT, "respdiff_code_sha256": sha256(HERE / RD_SCRIPT), "preprocessing": PREPROCESSING,
         "settings": {key: ce.run_settings_record(key) for key in ce.ACTIVE_DATASETS},
         "device": str(ce.device), "torch": torch.__version__, "python": platform.python_version(),
-        "hours_training_this_run": (trained - started) / 3600.0, "finished": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "hours_this_run": (time.time() - started) / 3600.0, "finished": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     (root / f"{NAME}_provenance.json").write_text(json.dumps(provenance, indent=2, default=str), encoding="utf-8")
     print(f"\nDone in {(time.time() - started) / 3600.0:.2f} h; results under {root}", flush=True)
