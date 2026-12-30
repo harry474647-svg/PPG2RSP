@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 r"""Comparison_fv2: the common comparison of the three models - the proposed model (Proposed_Model_fv: condition A,
-seeds 0, 1, 2), the Deep Corr-Encoder of Davies & Mandic 2023 (261107_DeepCorrencoder_PaperVersion_v1) and RespDiff
+seed 0), the Deep Corr-Encoder of Davies & Mandic 2023 (261107_DeepCorrencoder_PaperVersion_v1) and RespDiff
 (261124_RespDiff_Official_AllDatasets_v2, its 400-epoch folds, 19_KSM of STEAM2 from its rerun) - every model scored by
 one reference and one procedure, the evaluation of RespDiff. One file (press F5 once); nothing is trained.
 
@@ -23,12 +23,11 @@ Scoring (60 s windows moved by 20 s, inside the part of the recording every mode
   PCC = Pearson r of the output and the reference in each window, after one alignment per recording and model: the
   sign and the time lag (|lag| <= PCC_MAX_LAG_SEC) that give the largest |r| over the whole recording (the polarity of
   impedance and belt signals follows the placement of the sensor; the capnogram is delayed by the gas transport);
-  per subject the mean over its windows. PCC_As_Recorded: the same without the alignment.
+  per subject the mean over its windows.
 Comparisons
   Proposed (A seed 0), Deep Corr-Encoder, RespDiff: Friedman test, then Wilcoxon signed-rank tests of every pair with
   Bonferroni correction (x 3), on the subjects every model has (the summary uses the same subjects); MAE, PCC,
-  PCC_As_Recorded, training time per fold, inference time per minute. Also Proposed A seeds 0, 1, 2 (mean +- SD per
-  seed, Friedman test over the seeds).
+  training time per fold, inference time per minute.
 Efficiency
   parameters; FLOPs (2 per multiply-add): forward per input window, inference per minute of PPG (Deep Corr-Encoder: 60
   windows of 9.6 s per minute, its 1 s shift; RespDiff: its PPG encoders once and its noise network 50 steps x 100
@@ -41,8 +40,8 @@ Checks (Data_Check): Proposed windows start at 0 without gaps; the stored refere
   recording of Deep Corr-Encoder correlate with the reference at lag 0; RespDiff's stored reference equals the
   reference; the lag and sign of every model's alignment.
 Outputs (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\Comparison_fv2)
-  Comparison_fv2.xlsx and CSV\: Summary, Friedman, Posthoc; Seeds, Seed_Friedman; Subjects, Windows, Alignment,
-  Efficiency, Data_Check, Skipped, Settings
+  Comparison_fv2.xlsx and CSV\: Summary, Friedman, Posthoc; Subjects, Windows, Alignment, Efficiency, Data_Check,
+  Skipped, Settings
 The network and data code below is copied unchanged from 261228_ICML_Comparison_v6.py (data readers, proposed
 network, FLOP counter), 261107_DeepCorrencoder_PaperVersion_v1.py (Deep Corr-Encoder network) and
 261126_RespDiff_Official_AllDatasets_Epoch100.py (RespDiff network, evaluation functions).
@@ -1169,18 +1168,15 @@ DEFAULT_FS = {"capnobase": 300.0, "bidmc": 125.0, "steam2": 200.0}  # as the cod
 ALL = "All datasets"
 PROPOSED, CORRENCODER, RESPDIFF = "Proposed", "Deep Corr-Encoder", "RespDiff"
 # run key -> (model label, folder of Proposed_Model_fv, seed); CE and RD are read from their own runs
-PROPOSED_RUNS = {"A0": (PROPOSED, "A_as_recorded", 0), "A1": ("Proposed seed 1", "A_as_recorded", 1),
-                 "A2": ("Proposed seed 2", "A_as_recorded", 2)}
+PROPOSED_RUNS = {"A0": (PROPOSED, "A_as_recorded", 0)}
 LABELS = {**{k: v[0] for k, v in PROPOSED_RUNS.items()}, "CE": CORRENCODER, "RD": RESPDIFF}
 MAIN_RUNS = ("A0", "CE", "RD")
-SEED_RUNS = ("A0", "A1", "A2")
 PROPOSED_FS, PROPOSED_WINDOW = int(TARGET_FS), int(10 * TARGET_FS)
 CE_WINDOW = 288  # 9.6 s at 30 Hz (the paper)
 EVAL_WINDOW, EVAL_HOP = int(RR_WINDOW), int(RR_HOP)  # 60 s and 20 s at 30 Hz (RespDiff)
 MAX_LAG = int(round(PCC_MAX_LAG_SEC * FS))
 TRAINING_FLOPS_FACTOR = 3.0  # forward + backward = 3 x forward
 MEASURES = {"MAE": ("MAE (breaths/min)", 3), "PCC": ("PCC (sign and lag aligned per recording)", 3),
-            "PCC_As_Recorded": ("PCC (as recorded)", 3),
             "Training_Min_per_Fold": ("Training time (min/fold)", 2),
             "Inference_ms_per_Min": ("Inference time (ms per minute of PPG)", 3)}
 HERE = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
@@ -1665,8 +1661,7 @@ def score_subject(dataset: str, subject: str, recs: Sequence[Recording], series:
                 rows[run].append({"Dataset": dataset, "Subject": subject, "Model": LABELS[run], "Run": run,
                                   "Recording": rec.name, "Start_Sec": start / FS, "RR_Reference": rr_ref,
                                   "RR_Output": rr, "AE": abs(rr - rr_ref),
-                                  "PCC": sign * pearson(*lagged(output, ref, lag, start, end)),
-                                  "PCC_As_Recorded": pearson(output[start:end], ref[start:end])})
+                                  "PCC": sign * pearson(*lagged(output, ref, lag, start, end))})
     checks = {run: {"Stored_Reference_r_Median": float(np.nanmedian(c["r"])) if c["r"] else float("nan"),
                     "Stored_Reference_Lag_Sec_Median": float(np.nanmedian(c["lag"])) if c["lag"] else float("nan"),
                     "RespDiff_Reference_Max_Diff": float(np.nanmax(c["rd"])) if c["rd"] else float("nan")}
@@ -1740,8 +1735,6 @@ def main() -> None:
                     "MAE": float(frame["AE"].mean()) if len(frame) else float("nan"),
                     "PCC": float(np.nanmean(frame["PCC"])) if len(frame) and frame["PCC"].notna().any()
                     else float("nan"),
-                    "PCC_As_Recorded": float(np.nanmean(frame["PCC_As_Recorded"]))
-                    if len(frame) and frame["PCC_As_Recorded"].notna().any() else float("nan"),
                     "Training_Min_per_Fold": fold["training_seconds"] / 60.0,
                     "Training_Time_Estimated": fold["training_estimated"], "Epochs": fold["epochs"],
                     "Train_Windows": fold["train_windows"],
@@ -1763,18 +1756,6 @@ def main() -> None:
     all_measures = list(MEASURES)
     sheets["Summary"], sheets["Friedman"], sheets["Posthoc"] = compare(
         subjects[subjects["Run"].isin(MAIN_RUNS)], [LABELS[r] for r in MAIN_RUNS], all_measures)
-    seeds, seed_tests = compare(subjects[subjects["Run"].isin(SEED_RUNS)], [LABELS[r] for r in SEED_RUNS],
-                                ["MAE", "PCC", "PCC_As_Recorded"])[:2]
-    extra = []
-    for group in seeds["Group"].unique():
-        for measure in seeds["Measure"].unique():
-            part = seeds[(seeds["Group"] == group) & (seeds["Measure"] == measure)]
-            if len(part) > 1:
-                extra.append({"Group": group, "Measure": measure, "Model": "mean ± SD of the seed means",
-                              "N_Subjects": int(part["N_Subjects"].min()),
-                              "Mean ± SD": mean_sd(part["Mean"], MEASURES["MAE"][1])})
-    sheets["Seeds"] = pd.concat([seeds, pd.DataFrame(extra)], ignore_index=True)
-    sheets["Seed_Friedman"] = seed_tests
     sheets["Subjects"] = subjects
     sheets["Windows"] = pd.DataFrame(windows)
     sheets["Alignment"] = pd.DataFrame(alignments)
@@ -1795,8 +1776,8 @@ def main() -> None:
                     "samples, not flat, not saturated)"),
         ("Rate", "largest positive-frequency FFT component x 60 (RespDiff); MAE = mean |difference| per subject"),
         ("PCC", f"Pearson r per window after one sign and lag (|lag| <= {PCC_MAX_LAG_SEC:g} s) alignment per "
-                "recording and model (largest |r| over the recording); PCC_As_Recorded: no alignment"),
-        ("Proposed", f"{PROPOSED_ROOT} (condition A: seed 0 in the comparison; seeds 0-2)"),
+                "recording and model (largest |r| over the recording)"),
+        ("Proposed", f"{PROPOSED_ROOT} (condition A, seed 0)"),
         ("Deep Corr-Encoder", f"{CORRENCODER_ROOT} ({CORRENCODER_EPOCHS} epochs)"),
         ("RespDiff", f"{RESPDIFF_ROOT} ({RESPDIFF_EPOCHS} epochs)"),
         ("Statistics", "Friedman; Wilcoxon signed-rank per pair, Bonferroni x 3; subjects every model has"),
