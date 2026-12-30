@@ -19,8 +19,9 @@ processes nvidia-smi lists are written next to every time. Run it while no train
 the GPU makes the times longer); a warning is printed when one is found.
 
 Results (OUTPUT_ROOT = D:\\PPG2RSP_RRWaveNet_Inspired\\Inference_Time_Final):
-  Inference_Time_Final.xlsx and CSV\\: Subjects (the subject order of the final tables: CapnoBase, BIDMC, In-House;
-  In-House subjects as IH-<number>), Summary (mean +- SD per dataset), Settings (device, GPU, versions), Skipped.
+  CSV\\ (written first) and Inference_Time_Final.xlsx: Subjects (the subject order of the final tables:
+  CapnoBase, BIDMC, In-House; In-House subjects as IH-<number>), Summary (mean +- SD per dataset), Settings (device,
+  GPU, versions), Skipped.
 """
 import json
 import os
@@ -736,9 +737,12 @@ def main() -> None:
     csv_dir.mkdir(parents=True, exist_ok=True)
     for name, frame in sheets.items():
         frame.to_csv(csv_dir / f"{name}.csv", index=False, encoding="utf-8-sig")
-    with pd.ExcelWriter(OUTPUT_ROOT / f"{NAME}.xlsx") as writer:
-        for name, frame in sheets.items():
-            frame.to_excel(writer, sheet_name=name, index=False)
+    try:  # openpyxl writes the file directly (xlsxwriter goes through a file in the temporary folder)
+        with pd.ExcelWriter(OUTPUT_ROOT / f"{NAME}.xlsx", engine="openpyxl") as writer:
+            for name, frame in sheets.items():
+                frame.to_excel(writer, sheet_name=name, index=False)
+    except Exception as exc:  # the CSV files hold every result
+        print(f"{NAME}.xlsx not written ({type(exc).__name__}: {exc}); every result is in {csv_dir}", flush=True)
     print("\n" + sheets["Summary"].round(3).to_string(index=False), flush=True)
     print(f"\n{NAME}: {len(subjects)} subjects; {len(skipped)} skipped; results under {OUTPUT_ROOT}", flush=True)
 
