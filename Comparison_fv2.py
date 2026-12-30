@@ -33,9 +33,10 @@ Efficiency
   parameters; FLOPs (2 per multiply-add): forward per input window, inference per minute of PPG (Deep Corr-Encoder: 60
   windows of 9.6 s per minute, its 1 s shift; RespDiff: its PPG encoders once and its noise network 50 steps x 100
   samples per 5 s segment); training time per fold as recorded by the runs (Proposed Fold_Results; Deep Corr-Encoder
-  Fold_Results summary Training_Seconds; RespDiff Fold_Results); inference time per minute of PPG: Proposed and Deep
-  Corr-Encoder timed here with the stored fold models on the subject's number of windows (batches 48 and 512 as their
-  runs, outputs back to the CPU; 1 warm-up, median of 3); RespDiff: the sampling time its run recorded.
+  Fold_Results summary Training_Seconds; RespDiff Fold_Results); inference time per minute of PPG (only with TIMING =
+  True): Proposed and Deep Corr-Encoder timed here with the stored fold models on the subject's number of windows
+  (batches 48 and 512 as their runs, outputs back to the CPU; 1 warm-up, median of 3); RespDiff: the sampling time
+  its run recorded.
 Checks (Data_Check): Proposed windows start at 0 without gaps; the stored reference of Proposed and the stored
   recording of Deep Corr-Encoder correlate with the reference at lag 0; RespDiff's stored reference equals the
   reference; the lag and sign of every model's alignment.
@@ -84,7 +85,7 @@ STEAM2_PPG_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\PPG\2back
 STEAM2_RSP_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\RSP\2back_raw_v2"
 ISSUE_SUBJECTS = {"BIDMC": ("27",), "CapnoBase": ("0115",), "STEAM2": ("12_YJJ", "22_LMS", "26_CKK")}
 PCC_MAX_LAG_SEC = 3.0  # largest time lag of the PCC alignment (0: sign only)
-TIMING = True  # inference times of Proposed and Deep Corr-Encoder (GPU)
+TIMING = False  # True: inference times of Proposed and Deep Corr-Encoder timed here (GPU free of training)
 TIMING_REPEATS = 3
 
 # ===========================================================================
