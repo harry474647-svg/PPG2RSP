@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-r"""Comparison_fv2: the common comparison of the three models - the proposed model (Proposed_Model_fv: A seeds 0, 1, 2
-and B seed 0), the Deep Corr-Encoder of Davies & Mandic 2023 (261107_DeepCorrencoder_PaperVersion_v1) and RespDiff
+r"""Comparison_fv2: the common comparison of the three models - the proposed model (Proposed_Model_fv: condition A,
+seeds 0, 1, 2), the Deep Corr-Encoder of Davies & Mandic 2023 (261107_DeepCorrencoder_PaperVersion_v1) and RespDiff
 (261124_RespDiff_Official_AllDatasets_v2, its 400-epoch folds, 19_KSM of STEAM2 from its rerun) - every model scored by
 one reference and one procedure, the evaluation of RespDiff. One file (press F5 once); nothing is trained.
 
@@ -27,8 +27,8 @@ Scoring (60 s windows moved by 20 s, inside the part of the recording every mode
 Comparisons
   Proposed (A seed 0), Deep Corr-Encoder, RespDiff: Friedman test, then Wilcoxon signed-rank tests of every pair with
   Bonferroni correction (x 3), on the subjects every model has (the summary uses the same subjects); MAE, PCC,
-  PCC_As_Recorded, training time per fold, inference time per minute. Also with Proposed B (seed 0; CapnoBase from A
-  seed 0); Proposed A seeds 0, 1, 2 (mean +- SD per seed, Friedman test over the seeds); A vs B (BIDMC and STEAM2).
+  PCC_As_Recorded, training time per fold, inference time per minute. Also Proposed A seeds 0, 1, 2 (mean +- SD per
+  seed, Friedman test over the seeds).
 Efficiency
   parameters; FLOPs (2 per multiply-add): forward per input window, inference per minute of PPG (Deep Corr-Encoder: 60
   windows of 9.6 s per minute, its 1 s shift; RespDiff: its PPG encoders once and its noise network 50 steps x 100
@@ -41,8 +41,8 @@ Checks (Data_Check): Proposed windows start at 0 without gaps; the stored refere
   recording of Deep Corr-Encoder correlate with the reference at lag 0; RespDiff's stored reference equals the
   reference; the lag and sign of every model's alignment.
 Outputs (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\Comparison_fv2)
-  Comparison_fv2.xlsx and CSV\: Summary, Friedman, Posthoc; Summary_B, Friedman_B, Posthoc_B; Seeds, Seed_Friedman,
-  A_vs_B; Subjects, Windows, Alignment, Efficiency, Data_Check, Skipped, Settings
+  Comparison_fv2.xlsx and CSV\: Summary, Friedman, Posthoc; Seeds, Seed_Friedman; Subjects, Windows, Alignment,
+  Efficiency, Data_Check, Skipped, Settings
 The network and data code below is copied unchanged from 261228_ICML_Comparison_v6.py (data readers, proposed
 network, FLOP counter), 261107_DeepCorrencoder_PaperVersion_v1.py (Deep Corr-Encoder network) and
 261126_RespDiff_Official_AllDatasets_Epoch100.py (RespDiff network, evaluation functions).
@@ -1167,15 +1167,13 @@ DATASETS = ("STEAM2", "BIDMC", "CapnoBase")
 KEYS = {"STEAM2": "steam2", "BIDMC": "bidmc", "CapnoBase": "capnobase"}
 DEFAULT_FS = {"capnobase": 300.0, "bidmc": 125.0, "steam2": 200.0}  # as the codes of the models
 ALL = "All datasets"
-PROPOSED, PROPOSED_B, CORRENCODER, RESPDIFF = "Proposed", "Proposed (B)", "Deep Corr-Encoder", "RespDiff"
+PROPOSED, CORRENCODER, RESPDIFF = "Proposed", "Deep Corr-Encoder", "RespDiff"
 # run key -> (model label, folder of Proposed_Model_fv, seed); CE and RD are read from their own runs
 PROPOSED_RUNS = {"A0": (PROPOSED, "A_as_recorded", 0), "A1": ("Proposed seed 1", "A_as_recorded", 1),
-                 "A2": ("Proposed seed 2", "A_as_recorded", 2), "B0": (PROPOSED_B, "B_polarity_aligned", 0)}
+                 "A2": ("Proposed seed 2", "A_as_recorded", 2)}
 LABELS = {**{k: v[0] for k, v in PROPOSED_RUNS.items()}, "CE": CORRENCODER, "RD": RESPDIFF}
 MAIN_RUNS = ("A0", "CE", "RD")
-B_RUNS = ("B0", "CE", "RD")
 SEED_RUNS = ("A0", "A1", "A2")
-B_DATASETS = ("BIDMC", "STEAM2")  # B is trained on these; its CapnoBase is A seed 0
 PROPOSED_FS, PROPOSED_WINDOW = int(TARGET_FS), int(10 * TARGET_FS)
 CE_WINDOW = 288  # 9.6 s at 30 Hz (the paper)
 EVAL_WINDOW, EVAL_HOP = int(RR_WINDOW), int(RR_HOP)  # 60 s and 20 s at 30 Hz (RespDiff)
@@ -1606,11 +1604,7 @@ def compare(subjects: pd.DataFrame, order: Sequence[str], measures: Sequence[str
 def load_runs(dataset: str, skipped: List[dict]) -> Dict[str, Dict[str, dict]]:
     runs = {}
     for run, (label, folder, seed) in PROPOSED_RUNS.items():
-        if run == "B0" and dataset not in B_DATASETS:
-            continue
         runs[run] = proposed_folds(folder, seed, dataset, skipped, label)
-    if dataset not in B_DATASETS:
-        runs["B0"] = runs["A0"]  # Proposed (B) = A seed 0 on CapnoBase (same processing and seed)
     runs["CE"] = correncoder_folds(dataset, skipped)
     runs["RD"] = respdiff_folds(dataset, skipped)
     return runs
@@ -1769,8 +1763,6 @@ def main() -> None:
     all_measures = list(MEASURES)
     sheets["Summary"], sheets["Friedman"], sheets["Posthoc"] = compare(
         subjects[subjects["Run"].isin(MAIN_RUNS)], [LABELS[r] for r in MAIN_RUNS], all_measures)
-    sheets["Summary_B"], sheets["Friedman_B"], sheets["Posthoc_B"] = compare(
-        subjects[subjects["Run"].isin(B_RUNS)], [LABELS[r] for r in B_RUNS], all_measures)
     seeds, seed_tests = compare(subjects[subjects["Run"].isin(SEED_RUNS)], [LABELS[r] for r in SEED_RUNS],
                                 ["MAE", "PCC", "PCC_As_Recorded"])[:2]
     extra = []
@@ -1783,18 +1775,6 @@ def main() -> None:
                               "Mean ± SD": mean_sd(part["Mean"], MEASURES["MAE"][1])})
     sheets["Seeds"] = pd.concat([seeds, pd.DataFrame(extra)], ignore_index=True)
     sheets["Seed_Friedman"] = seed_tests
-    ab = []
-    for dataset in B_DATASETS:
-        part = subjects[(subjects["Dataset"] == dataset) & subjects["Run"].isin(("A0", "B0"))]
-        for column in ("MAE", "PCC", "PCC_As_Recorded"):
-            table = blocks(part, column, [PROPOSED, PROPOSED_B])
-            if table.shape[1] == 2:
-                statistic, p = wilcoxon_p(table[PROPOSED].to_numpy(), table[PROPOSED_B].to_numpy())
-                ab.append({"Dataset": dataset, "Measure": MEASURES[column][0], "N_Subjects": len(table),
-                           "A (as recorded)": mean_sd(table[PROPOSED], 3),
-                           "B (aligned)": mean_sd(table[PROPOSED_B], 3),
-                           "W": statistic, "P": p, "Significance": stars(p)})
-    sheets["A_vs_B"] = pd.DataFrame(ab)
     sheets["Subjects"] = subjects
     sheets["Windows"] = pd.DataFrame(windows)
     sheets["Alignment"] = pd.DataFrame(alignments)
@@ -1816,7 +1796,7 @@ def main() -> None:
         ("Rate", "largest positive-frequency FFT component x 60 (RespDiff); MAE = mean |difference| per subject"),
         ("PCC", f"Pearson r per window after one sign and lag (|lag| <= {PCC_MAX_LAG_SEC:g} s) alignment per "
                 "recording and model (largest |r| over the recording); PCC_As_Recorded: no alignment"),
-        ("Proposed", f"{PROPOSED_ROOT} (A seed 0 main; B seed 0; seeds 0-2)"),
+        ("Proposed", f"{PROPOSED_ROOT} (condition A: seed 0 in the comparison; seeds 0-2)"),
         ("Deep Corr-Encoder", f"{CORRENCODER_ROOT} ({CORRENCODER_EPOCHS} epochs)"),
         ("RespDiff", f"{RESPDIFF_ROOT} ({RESPDIFF_EPOCHS} epochs)"),
         ("Statistics", "Friedman; Wilcoxon signed-rank per pair, Bonferroni x 3; subjects every model has"),
