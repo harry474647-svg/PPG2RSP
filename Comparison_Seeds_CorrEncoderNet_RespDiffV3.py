@@ -1,39 +1,47 @@
-"""Comparison_Proposed5_AltBaselines: the proposed model in five forms against two other baselines, with MAE, PCC,
-inference time and FLOPs (nothing is trained; F5 once).
+"""Comparison_Seeds_CorrEncoderNet_RespDiffV3: the proposed model (each seed on its own) against CorrEncoderNet
+(261106) and RespDiff v3, with MAE, PCC, inference time and FLOPs (nothing is trained; F5 once).
 
 Models (single models; no ensemble)
-  Proposed 261013          261013_RRWaveNet_Final, member m0 of the weight decay chosen per fold: BIDMC and In-House
-                           (STEAM2) from 261013_RRWavNet_STEAM_BIDMC_v1, CapnoBase from
-                           261112_RRWaveNet_261013_CapnoBase
-  Proposed A seed 0 / 1 / 2  Proposed_Model_fv, condition A (targets as recorded), each seed on its own
-  Proposed combination     In-House and CapnoBase: Proposed A seed 0; BIDMC: Proposed 261013 (the final figures)
+  Proposed seed 0 / 1 / 2  Proposed_Model_fv, condition A (targets as recorded), every fold model's stored test
+                           outputs, each seed on its own
   CorrEncoderNet (261106)  the stored models of 261106_DeepCorrencoder_PaperStyle_All\\Deep_Correncoder; their outputs
                            on their cached windows as the 261228 comparisons made and kept them
                            (261228_ICML_Comparison_v2 or _v1\\Predictions_DeepCorrEncoder)
   RespDiff v3              the Baseline outputs of RespDiff_AllDatasets_v3 (run tag below), put back on the recording
                            time axis with the functions of 261108_Wavefom_Comparison_v6 (copied unchanged)
 Windows: every model is scored on the parts of the recordings its outputs cover; the parts without an output are
-left out and the rest joined (stitched) before the 60 s windows are cut. CorrEncoderNet kept only the 10 s windows
-that passed its quality check and RespDiff v3 only some 32 s windows; where its stored windows lie is found by
-matching their stored references to the recording (|r| >= 0.98).
+left out and the rest joined before the 60 s windows are cut. CorrEncoderNet kept only the 10 s windows that passed
+its quality check and RespDiff v3 only some 32 s windows; where its stored windows lie is found by matching their
+stored references to the recording (|r| >= 0.98).
 Scoring (the reference and rules of Comparison_fv2_fv3 / Comparison_Final, copied unchanged): RespDiff's
 reference (30 Hz, 1 Hz low-pass, [0, 1] per 5 s), outputs low-passed at 1 Hz, 60 s windows every 20 s where the
 reference is measurable; MAE_FFT = mean |FFT rate error|; PCC_plain = Pearson r in the window (no alignment);
 PCC_fv2 = Pearson r after one sign and lag (<= 3 s) alignment per recording; subject = mean of its windows.
-Efficiency: inference GFLOPs = forward FLOPs per input window x the subject's input windows (Proposed and RespDiff
-v3 counted here; CorrEncoderNet as the 261228 comparison counted it); inference time = the measurement of
-Inference_Time_Final (Proposed; one network for every form) and of the 261228 comparison (CorrEncoderNet); RespDiff
-v3 recorded none.
+Efficiency (every network counted and timed here, on zero inputs; weights do not change either):
+  FLOPs     2 per multiply-add of every convolution, linear and recurrent layer per input window (RespDiff v3: its
+            denoiser x the run's sampling steps) x the subject's input windows
+  time      TIMING = True: on the GPU (TIMING_DEVICE "auto") or the CPU ("cpu"); the subject's window count, the batch
+            of each model's own code (Proposed 48; CorrEncoderNet 32 with mixed precision on the GPU; RespDiff v3 32,
+            one batch per dataset timed and scaled by the subject's windows; one window on the CPU), outputs back to
+            the CPU, 1 warm-up, median of 3. The GPU memory used by other programs and the other GPU processes are
+            written next to every subject: run it while no training uses the GPU.
+  Both per minute of the PPG the model's outputs cover.
+Statistics: Friedman per dataset and Wilcoxon signed-rank per pair (Bonferroni) on the subjects every model has,
+for MAE, both PCCs and the inference time (the FLOPs are fixed per model and not tested).
 Issue subjects left out; subjects in the order of the final tables (CapnoBase, BIDMC, In-House as IH-<number>).
 
-Results (OUTPUT_ROOT = D:\\PPG2RSP_RRWaveNet_Inspired\\Comparison_Proposed5_AltBaselines):
-  CSV\\ and Comparison_Proposed5_AltBaselines.xlsx: Summary, Subjects, Windows, Efficiency, Data_Check, Skipped,
-  Settings; Figures\\MAE.png, PCC_plain.png, PCC_fv2.png
+Results (OUTPUT_ROOT = D:\\PPG2RSP_RRWaveNet_Inspired\\Comparison_Seeds_CorrEncoderNet_RespDiffV3):
+  CSV\\ (written first) and Comparison_Seeds_CorrEncoderNet_RespDiffV3.xlsx: Summary, Subjects, Subjects_Long,
+  Friedman, Posthoc, Efficiency, Windows, Data_Check, Skipped, Settings; Figures\\MAE.png, PCC_plain.png, PCC_fv2.png
 """
 import csv
+import itertools
 import json
 import math
+import os
+import platform
 import re
+import subprocess
 import sys
 import time
 import types
@@ -50,6 +58,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
 from scipy.signal import butter, correlate, filtfilt, resample, resample_poly
+from scipy.stats import friedmanchisquare, wilcoxon
 
 # --- copied unchanged from Comparison_fv2_fv3.py ---
 WORKSPACE = Path(r"D:\PPG2RSP_RRWaveNet_Inspired")
@@ -61,6 +70,7 @@ STEAM2_PPG_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\PPG\2back
 STEAM2_RSP_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\RSP\2back_raw_v2"
 ISSUE_SUBJECTS = {"BIDMC": ("27",), "CapnoBase": ("0115",), "STEAM2": ("12_YJJ", "22_LMS", "26_CKK")}
 PCC_MAX_LAG_SEC = 3.0  # fv2: largest time lag of the PCC alignment (0: sign only)
+TIMING_REPEATS = 3
 TARGET_FS = 64  # model and analysis sampling rate (Hz)
 WEIGHT_DECAY_261007 = 5e-5
 FIXED_WEIGHT_DECAY = WEIGHT_DECAY_261007
@@ -778,6 +788,7 @@ def respiratory_rate(signal: np.ndarray, sampling_rate: float = FS) -> float:
 DATASETS = ("STEAM2", "BIDMC", "CapnoBase")
 KEYS = {"STEAM2": "steam2", "BIDMC": "bidmc", "CapnoBase": "capnobase"}
 DEFAULT_FS = {"capnobase": 300.0, "bidmc": 125.0, "steam2": 200.0}  # as the codes of the models
+ALL = "All datasets"
 PROPOSED_FS, PROPOSED_WINDOW = int(TARGET_FS), int(10 * TARGET_FS)
 RD_SEGMENT_LEN = int(FS * SEGMENT_SEC)  # 5 s at 30 Hz (SEGMENT_LEN of RespDiff)
 EVAL_WINDOW, EVAL_HOP = int(RR_WINDOW), int(RR_HOP)  # fv2: 60 s and 20 s at 30 Hz (RespDiff)
@@ -955,6 +966,36 @@ def measurable(raw: np.ndarray, present: np.ndarray, start: int) -> bool:
                 and saturation_fraction(part) <= TECHNICAL_MAX_SATURATION_FRACTION)
 
 
+def sync(device: torch.device) -> None:
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+
+def median_seconds(run: Callable[[], None], device: torch.device) -> float:
+    run()  # warm-up
+    sync(device)
+    times = []
+    for _ in range(max(1, int(TIMING_REPEATS))):
+        sync(device)
+        started = time.perf_counter()
+        run()
+        sync(device)
+        times.append(time.perf_counter() - started)
+    return float(np.median(times))
+
+
+def time_model(model: nn.Module, windows: int, width: int, batch: int, device: torch.device) -> float:
+    """Seconds to run the model on `windows` inputs of `width` samples (batches, outputs back to the CPU)."""
+    inputs = torch.zeros(windows, 1, width)
+    model = model.to(device).eval()
+
+    def run() -> None:
+        with torch.no_grad():
+            for start in range(0, windows, batch):
+                model(inputs[start:start + batch].to(device)).float().cpu()
+    return median_seconds(run, device)
+
+
 def mean_sd(values: Sequence[float], decimals: int) -> str:
     values = np.asarray(values, dtype=np.float64)
     values = values[np.isfinite(values)]
@@ -962,6 +1003,73 @@ def mean_sd(values: Sequence[float], decimals: int) -> str:
         return ""
     sd = float(np.std(values, ddof=1)) if len(values) > 1 else float("nan")
     return f"{np.mean(values):.{decimals}f} ± {sd:.{decimals}f}"
+
+
+def stars(p: float) -> str:
+    if not np.isfinite(p):
+        return ""
+    return "**" if p < 0.01 else "*" if p < 0.05 else "ns"
+
+
+def dataset_groups(frame: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
+    present = [d for d in DATASETS if d in set(frame["Dataset"])]
+    out = [(d, frame[frame["Dataset"] == d]) for d in present]
+    if len(present) > 1:
+        out.append((ALL, frame[frame["Dataset"].isin(present)]))
+    return out
+
+
+def blocks(frame: pd.DataFrame, column: str, order: Sequence[str]) -> pd.DataFrame:
+    """Subjects x models of a measure: the models with values, the subjects every one of them has."""
+    table = frame.pivot_table(index=["Dataset", "Subject"], columns="Model", values=column, aggfunc="first")
+    table = table.reindex(columns=[m for m in order if m in table.columns])
+    return table.dropna(axis=1, how="all").dropna()
+
+
+def friedman_p(table: pd.DataFrame) -> Tuple[float, float]:
+    if table.shape[1] < 3 or table.shape[0] < 2:
+        return float("nan"), float("nan")
+    try:
+        statistic, p = friedmanchisquare(*[table[c].to_numpy() for c in table.columns])
+        return float(statistic), float(p)
+    except ValueError:
+        return float("nan"), float("nan")
+
+
+def wilcoxon_p(a: np.ndarray, b: np.ndarray) -> Tuple[float, float]:
+    if len(a) < 1 or np.allclose(a, b):
+        return float("nan"), float("nan")
+    try:
+        statistic, p = wilcoxon(a, b)
+        return float(statistic), float(p)
+    except ValueError:
+        return float("nan"), float("nan")
+
+
+def compare(subjects: pd.DataFrame, order: Sequence[str], measures: Dict[str, Tuple[str, int]]
+            ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    summary, friedman, posthoc = [], [], []
+    for group, part in dataset_groups(subjects):
+        for column, (label, decimals) in measures.items():
+            table = blocks(part, column, order)
+            for model in table.columns:
+                values = table[model].to_numpy()
+                summary.append({"Group": group, "Measure": label, "Model": model, "N_Subjects": len(values),
+                                "Mean": float(np.mean(values)) if len(values) else float("nan"),
+                                "SD": float(np.std(values, ddof=1)) if len(values) > 1 else float("nan"),
+                                "Mean ± SD": mean_sd(values, decimals)})
+            statistic, p = friedman_p(table)
+            friedman.append({"Group": group, "Measure": label, "Models": " / ".join(table.columns),
+                             "N_Subjects": len(table), "Chi2": statistic, "P": p, "Significance": stars(p)})
+            pairs = list(itertools.combinations(table.columns, 2))
+            for first, second in pairs:
+                statistic, p = wilcoxon_p(table[first].to_numpy(), table[second].to_numpy())
+                corrected = min(1.0, p * len(pairs)) if np.isfinite(p) else float("nan")
+                posthoc.append({"Group": group, "Measure": label, "Model_A": first, "Model_B": second,
+                                "N_Subjects": len(table), "Mean_A": float(table[first].mean()),
+                                "Mean_B": float(table[second].mean()), "W": statistic, "P": p,
+                                "P_Bonferroni": corrected, "Significance": stars(corrected)})
+    return pd.DataFrame(summary), pd.DataFrame(friedman), pd.DataFrame(posthoc)
 BAR_EDGE, ERROR_COLOR, BRACKET_COLOR, FRAME_COLOR, GRID_COLOR = "#333333", "#444444", "#555555", "#a0a0a0", "#eeeeee"
 FONT = ["Arial", "DejaVu Sans"]
 
@@ -1410,10 +1518,12 @@ def inside(cycles: List[dict], t0: float, t1: float) -> List[dict]:
 
 
 # --- V3NET: copied unchanged from 261108_RespDiff_CapnoBase_Baseline_v3.py
-# (executed in its own module 'v3_respdiff_net'; the RespDiff v3 denoiser, for its FLOPs) ---
+# (executed in its own module 'v3_respdiff_net'; the RespDiff v3 network, for its FLOPs and timing) ---
 V3NET_SOURCE = r'''
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+DIFF_TIMESTEPS = 1000
 SAMPLE_STEPS = 200
 EPOCHS = 150
 BATCH_SIZE = 32
@@ -1530,18 +1640,143 @@ class DenoiserV6(nn.Module):
         feat = torch.cat([f_ppg, f_rsp, t_emb], dim=1).permute(0, 2, 1)
         rnn_out, _ = self.lstm(feat)
         return self.out_head(rnn_out).permute(0, 2, 1)
+
+
+class RespDiffHilbert(nn.Module):
+    def __init__(self, denoiser, timesteps=1000):
+        super().__init__()
+        self.denoiser = denoiser
+        self.timesteps = timesteps
+
+        beta = torch.linspace(1e-4, 0.02, timesteps)
+        alpha = 1.0 - beta
+        alpha_bar = torch.cumprod(alpha, dim=0)
+
+        self.register_buffer("beta", beta)
+        self.register_buffer("alpha", alpha)
+        self.register_buffer("alpha_bar", alpha_bar)
+        self.register_buffer("sqrt_alpha_bar", torch.sqrt(alpha_bar))
+        self.register_buffer("sqrt_one_minus_alpha_bar", torch.sqrt(1.0 - alpha_bar))
+
+    @staticmethod
+    def _first_diff(x):
+        return x[:, :, 1:] - x[:, :, :-1]
+
+    @staticmethod
+    def _second_diff(x):
+        return x[:, :, 2:] - 2.0 * x[:, :, 1:-1] + x[:, :, :-2]
+
+    def _pearson_loss(self, pred, target):
+        pred = pred.squeeze(1)
+        target = target.squeeze(1)
+        pred_c = pred - pred.mean(dim=1, keepdim=True)
+        target_c = target - target.mean(dim=1, keepdim=True)
+        cov = torch.sum(pred_c * target_c, dim=1)
+        pred_pow = torch.sum(pred_c ** 2, dim=1)
+        target_pow = torch.sum(target_c ** 2, dim=1)
+        corr = cov / (torch.sqrt(pred_pow * target_pow) + 1e-6)
+        return 1.0 - torch.mean(corr)
+
+    def loss_components(
+        self,
+        y_0,
+        x_ppg,
+        lambda_spec=0.05,
+        lambda_wave=0.10,
+        lambda_corr=0.05,
+        lambda_grad=0.04,
+        lambda_smooth=0.02,
+    ):
+        t = torch.randint(0, self.timesteps, (y_0.shape[0],), device=y_0.device).long()
+        noise = torch.randn_like(y_0)
+
+        sqrt_ab_t = self.sqrt_alpha_bar[t].view(-1, 1, 1)
+        sqrt_1m_ab_t = self.sqrt_one_minus_alpha_bar[t].view(-1, 1, 1)
+        y_t = sqrt_ab_t * y_0 + sqrt_1m_ab_t * noise
+
+        pred_noise = self.denoiser(y_t, t, x_ppg)
+        l_diff = F.mse_loss(pred_noise, noise)
+
+        y0_recon = (y_t - sqrt_1m_ab_t * pred_noise) / (sqrt_ab_t + 1e-6)
+        y0_recon = torch.clamp(y0_recon, -5.0, 5.0)
+
+        y0_fft = torch.fft.rfft(y_0, dim=-1).abs()
+        y0_recon_fft = torch.fft.rfft(y0_recon, dim=-1).abs()
+        l_spec = F.mse_loss(torch.log1p(y0_recon_fft), torch.log1p(y0_fft))
+
+        l_wave = F.smooth_l1_loss(y0_recon, y_0)
+        l_corr = self._pearson_loss(y0_recon, y_0)
+        l_grad = F.smooth_l1_loss(self._first_diff(y0_recon), self._first_diff(y_0))
+        l_smooth = F.smooth_l1_loss(self._second_diff(y0_recon), self._second_diff(y_0))
+
+        total = (
+            l_diff
+            + lambda_spec * l_spec
+            + lambda_wave * l_wave
+            + lambda_corr * l_corr
+            + lambda_grad * l_grad
+            + lambda_smooth * l_smooth
+        )
+        return total, {
+            "total": float(total.detach().item()),
+            "diff": float(l_diff.detach().item()),
+            "spec": float(l_spec.detach().item()),
+            "wave": float(l_wave.detach().item()),
+            "corr": float(l_corr.detach().item()),
+            "grad": float(l_grad.detach().item()),
+            "smooth": float(l_smooth.detach().item()),
+        }
+
+    @torch.no_grad()
+    def sample(self, x_ppg, sample_steps=200):
+        y = torch.randn((x_ppg.shape[0], 1, x_ppg.shape[2]), device=x_ppg.device)
+        step_ids = torch.linspace(
+            self.timesteps - 1,
+            0,
+            steps=min(sample_steps, self.timesteps),
+            device=x_ppg.device,
+        ).long()
+        step_ids = torch.unique_consecutive(step_ids)
+
+        for idx, step in enumerate(step_ids):
+            i = int(step.item())
+            t = torch.full((x_ppg.shape[0],), i, device=x_ppg.device, dtype=torch.long)
+            pred_noise = self.denoiser(y, t, x_ppg)
+
+            ab_t = self.alpha_bar[i].view(1, 1, 1)
+            x0_pred = (y - torch.sqrt(1.0 - ab_t) * pred_noise) / (torch.sqrt(ab_t) + 1e-8)
+            x0_pred = torch.clamp(x0_pred, -5.0, 5.0)
+
+            if idx == len(step_ids) - 1:
+                y = x0_pred
+            else:
+                prev_i = int(step_ids[idx + 1].item())
+                ab_prev = self.alpha_bar[prev_i].view(1, 1, 1)
+                y = torch.sqrt(ab_prev) * x0_pred + torch.sqrt(1.0 - ab_prev) * pred_noise
+
+        return y
 '''
 
 
 # --- CE106: copied unchanged from 261106_DeepCorrencoder_PaperStyle_Final.py
-# (executed in its own module 'ce106_filters'; the 261106 target filter and resampling, to place its windows) ---
+# (executed in its own module 'ce106_filters'; the 261106 network and target filter) ---
 CE106_SOURCE = r'''
 from math import gcd
 import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 from scipy.signal import butter, resample_poly, sosfiltfilt
 FS_METRIC = 125
 WIN_SEC = 10.0
 STRIDE_SEC = 10.0
+BATCH_SIZE = 32
+FILTERS = [16, 32, 64]
+K_SIZES = [31, 15, 7]
+STEM_DROPOUT = 0.10
+BLOCK_DROPOUT = 0.25
+FUSION_DROPOUT = 0.20
+USE_AMP = True
 
 
 def sanitize_signal(sig):
@@ -1592,30 +1827,136 @@ def maybe_resample(sig, src_fs, dst_fs):
     up = dst_fs // factor
     down = src_fs // factor
     return resample_poly(sig, up, down).astype(np.float64)
+
+
+def init_weights(module):
+    if isinstance(module, (nn.Conv1d, nn.ConvTranspose1d)):
+        nn.init.kaiming_normal_(module.weight, nonlinearity="relu")
+        if module.bias is not None:
+            nn.init.zeros_(module.bias)
+    elif isinstance(module, nn.BatchNorm1d):
+        nn.init.ones_(module.weight)
+        nn.init.zeros_(module.bias)
+
+
+class ConvBlock(nn.Module):
+    def __init__(self, in_c, out_c, kernel, dropout=0.2):
+        super().__init__()
+        padding = kernel // 2
+        self.conv1 = nn.Conv1d(in_c, out_c, kernel_size=kernel, padding=padding)
+        self.bn1 = nn.BatchNorm1d(out_c)
+        self.conv2 = nn.Conv1d(out_c, out_c, kernel_size=kernel, padding=padding)
+        self.bn2 = nn.BatchNorm1d(out_c)
+        self.shortcut = nn.Conv1d(in_c, out_c, kernel_size=1) if in_c != out_c else nn.Identity()
+        self.act = nn.GELU()
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x):
+        residual = self.shortcut(x)
+        out = self.act(self.bn1(self.conv1(x)))
+        out = self.drop(out)
+        out = self.bn2(self.conv2(out))
+        return self.act(out + residual)
+
+
+class SingleEncoder(nn.Module):
+    def __init__(self, n_in, filters, k_sizes):
+        super().__init__()
+        self.stem = nn.Sequential(
+            nn.Conv1d(n_in, filters[0], kernel_size=15, stride=4, padding=5),
+            nn.BatchNorm1d(filters[0]),
+            nn.GELU(),
+            nn.Dropout(STEM_DROPOUT),
+        )
+        self.enc1 = ConvBlock(filters[0], filters[0], k_sizes[0], BLOCK_DROPOUT)
+        self.enc2 = ConvBlock(filters[0], filters[1], k_sizes[1], BLOCK_DROPOUT)
+        self.enc3 = ConvBlock(filters[1], filters[2], k_sizes[2], BLOCK_DROPOUT)
+
+    def forward(self, x):
+        stem = self.stem(x)
+        e1 = self.enc1(stem)
+        e2 = self.enc2(e1)
+        e3 = self.enc3(e2)
+        return stem, e3
+
+
+class DecoderBlock(nn.Module):
+    def __init__(self, in_c, out_c, kernel, dropout=0.2):
+        super().__init__()
+        padding = kernel // 2
+        self.conv = nn.Conv1d(in_c, out_c, kernel_size=kernel, padding=padding)
+        self.bn = nn.BatchNorm1d(out_c)
+        self.act = nn.GELU()
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x):
+        return self.drop(self.act(self.bn(self.conv(x))))
+
+
+class CorrEncoderNet(nn.Module):
+    def __init__(self, n_primary_channels=1, n_aux_channels=0):
+        super().__init__()
+        filters = FILTERS
+        k_sizes = K_SIZES
+        self.n_primary_channels = n_primary_channels
+        self.n_aux_channels = n_aux_channels
+
+        self.encoder_primary = SingleEncoder(n_primary_channels, filters, k_sizes)
+        if n_aux_channels > 0:
+            self.encoder_aux = SingleEncoder(n_aux_channels, filters, k_sizes)
+            fusion_in = filters[2] * 2
+        else:
+            self.encoder_aux = None
+            fusion_in = filters[2]
+
+        self.fusion = nn.Sequential(
+            nn.Conv1d(fusion_in, filters[2], kernel_size=1),
+            nn.BatchNorm1d(filters[2]),
+            nn.GELU(),
+            nn.Dropout(FUSION_DROPOUT),
+        )
+        self.dec1 = DecoderBlock(filters[2], filters[1], k_sizes[2], BLOCK_DROPOUT)
+        self.dec2 = DecoderBlock(filters[1], filters[0], k_sizes[1], BLOCK_DROPOUT)
+        self.dec3 = DecoderBlock(filters[0], filters[0], k_sizes[0], BLOCK_DROPOUT)
+        self.head = nn.ConvTranspose1d(filters[0], 1, kernel_size=15, stride=4, padding=5)
+        self.apply(init_weights)
+
+    def forward(self, x_primary, x_aux=None):
+        stem_primary, feat_primary = self.encoder_primary(x_primary)
+        if self.encoder_aux is not None:
+            if x_aux is None:
+                raise ValueError("x_aux is required when n_aux_channels > 0.")
+            _, feat_aux = self.encoder_aux(x_aux)
+            fused_input = torch.cat([feat_primary, feat_aux], dim=1)
+        else:
+            fused_input = feat_primary
+
+        fused = self.fusion(fused_input)
+        dec = self.dec3(self.dec2(self.dec1(fused)))
+        out = self.head(dec + stem_primary)
+        if out.shape[-1] != x_primary.shape[-1]:
+            out = F.interpolate(out, size=x_primary.shape[-1], mode="linear", align_corners=False)
+        return out
 '''
 
 
 # ===========================================================================
 # Comparison_Proposed5_AltBaselines
 # ===========================================================================
-NAME = "Comparison_Proposed5_AltBaselines"
+NAME = "Comparison_Seeds_CorrEncoderNet_RespDiffV3"
 OUTPUT_ROOT = WORKSPACE / NAME
-# Proposed 261013 (member m0 of the weight decay chosen per fold) and its CapnoBase run
-P261013_ROOTS = {"BIDMC": WORKSPACE / "261013_RRWavNet_STEAM_BIDMC_v1",
-                 "STEAM2": WORKSPACE / "261013_RRWavNet_STEAM_BIDMC_v1",
-                 "CapnoBase": WORKSPACE / "261112_RRWaveNet_261013_CapnoBase"}
-P261013_WINDOWS = "01_w10s_nonoverlap"
 PROPOSED_SEEDS = (0, 1, 2)  # Proposed_Model_fv, condition A
 # CorrEncoderNet (261106): the outputs of its stored models kept by the 261228 comparisons (first found is used)
 CORRENCODERNET_MODELS = WORKSPACE / "261106_DeepCorrencoder_PaperStyle_All" / "Deep_Correncoder"
 CORRENCODERNET_RUNS = (WORKSPACE / "261228_ICML_Comparison_v2", WORKSPACE / "261228_ICML_Comparison_v1")
-CORRENCODERNET_MFLOPS = 74.260992  # forward MFLOPs per 10 s window (125 Hz), FLOPs.csv of 261228_ICML_Comparison_v3
-CORRENCODERNET_PARAMETERS = 120209  # CorrEncoderNet of 261106_DeepCorrencoder_PaperStyle_Final
 MATCH_MIN_R = 0.98  # a stored CorrEncoderNet window is placed where its stored reference matches this well
 RESPDIFF_V3_ROOT = WORKSPACE / "RespDiff_AllDatasets_v3"
 RESPDIFF_V3_RUN_TAG = "preset_balanced_e90_ss80_ve2_tr2_va2_te1_mtr240_mva160"
 RESPDIFF_V3_SAMPLE_STEPS = 80  # ss80 of the run tag
-INFERENCE_TIME_CSV = WORKSPACE / "Inference_Time_Final" / "CSV" / "Subjects.csv"
+TIMING = True  # True: inference times measured here (run while no training uses the GPU); False: not measured
+TIMING_DEVICE = "auto"  # "auto": the GPU when PyTorch finds one, else the CPU; "cpu": the CPU only
+PROPOSED_BATCH = 48  # as Comparison_Final; CorrEncoderNet and RespDiff v3: the batch of their own code (32)
+OTHER_GPU_WARNING_GB = 0.3  # GPU memory used by other programs above which a warning is printed
 DATASET_ORDER = ("CapnoBase", "BIDMC", "STEAM2")  # the order of the final tables
 DATASET_LABEL = {"CapnoBase": "CapnoBase", "BIDMC": "BIDMC", "STEAM2": "In-House"}
 SUBJECT_ORDER = {
@@ -1625,12 +1966,11 @@ SUBJECT_ORDER = {
     "STEAM2": (10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 2, 31, 32, 33, 34, 35, 36, 37, 39,
                3, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 4, 50, 5, 9),
 }
-P261013, PA0, PA1, PA2 = "Proposed 261013", "Proposed A seed 0", "Proposed A seed 1", "Proposed A seed 2"
-PCOMB, CEN, RDV3 = "Proposed combination", "CorrEncoderNet (261106)", "RespDiff v3"
-MODELS = (P261013, PA0, PA1, PA2, PCOMB, CEN, RDV3)
+PA0, PA1, PA2 = "Proposed seed 0", "Proposed seed 1", "Proposed seed 2"
+CEN, RDV3 = "CorrEncoderNet (261106)", "RespDiff v3"
+MODELS = (PA0, PA1, PA2, CEN, RDV3)
 SEED_OF = {PA0: 0, PA1: 1, PA2: 2}
-MODEL_COLORS = {P261013: "#9e1b1b", PA0: "#e45756", PA1: "#ef8a75", PA2: "#f5b8a8", PCOMB: "#5c0f0f", CEN: "#4c78a8",
-                RDV3: "#7cb5b0"}
+MODEL_COLORS = {PA0: "#e45756", PA1: "#f08a73", PA2: "#f6b8a6", CEN: "#4c78a8", RDV3: "#7cb5b0"}
 FIGURE_GROUPS = {"STEAM2": "In-House", "BIDMC": "BIDMC", "CapnoBase": "CapnoBase", "All datasets": "All datasets"}
 MEASURE_COLUMNS = {"MAE_FFT": "MAE (breaths/min)", "PCC_plain": "PCC (no alignment)",
                    "PCC_fv2": "PCC (sign and lag aligned per recording)"}
@@ -1703,44 +2043,6 @@ def proposed_a(seed: int, dataset: str, subject: str, cache: dict, skipped: List
         return {}, 0, ""
     outputs, _, count = proposed_series(fold["npz"])
     return outputs, count, str(fold["npz"])
-
-
-def p261013(dataset: str, subject: str, checks: List[dict], recs) -> Tuple[dict, int, str]:
-    root, tag = P261013_ROOTS[dataset], safe_tag(subject)
-    variant = read_json(root / "WD_Selection" / P261013_WINDOWS / dataset / f"{tag}_selection.json").get(
-        "Selected_Variant")
-    if not variant:
-        return {}, 0, ""
-    npz = root / str(variant) / P261013_WINDOWS / dataset / "Members" / "m0" / "Predictions" / f"{tag}_test_outputs.npz"
-    if not npz.is_file():
-        return {}, 0, ""
-    with np.load(npz, allow_pickle=False) as d:
-        predictions = np.asarray(d["predictions"], dtype=np.float64)
-        targets = np.asarray(d["targets"], dtype=np.float64)
-        segments = np.asarray(d["segment_ids"]).astype(int)
-        starts = np.asarray(d["window_starts"]).astype(int)
-        fs = float(d["fs"]) if "fs" in d.files else float(PROPOSED_FS)
-    width, out = predictions.shape[1], {}
-    lows = {rec.index: reference_of(rec)[1] for rec in recs}
-    for segment in np.unique(segments):
-        rows = np.flatnonzero(segments == segment)
-        values, target = np.full(int(starts[rows].max()) + width, np.nan), np.full(int(starts[rows].max()) + width,
-                                                                                    np.nan)
-        for row in rows:
-            values[starts[row]:starts[row] + width] = predictions[row]
-            target[starts[row]:starts[row] + width] = targets[row]
-        out[int(segment)] = to_30hz_gaps(values, fs)
-        target30 = to_30hz_gaps(target, fs)
-        low = lows.get(int(segment))
-        r = float("nan")
-        if low is not None:
-            m = min(len(low), len(target30))
-            keep = np.isfinite(target30[:m])
-            r = abs(pearson(target30[:m][keep], low[:m][keep])) if keep.sum() > 10 else float("nan")
-        checks.append({"Dataset": dataset, "Subject": subject, "Model": P261013, "Recording_Index": int(segment),
-                       "Stored_Windows": int(len(rows)), "Check": "|r| of its stored target with the reference",
-                       "Value": r, "Source": str(npz)})
-    return out, int(len(predictions)), str(npz)
 
 
 def best_offsets(signal: np.ndarray, windows: np.ndarray, min_r: float) -> List[Tuple[Optional[int], float]]:
@@ -1878,47 +2180,104 @@ def score_model(dataset: str, subject: str, model: str, recs, series: dict) -> T
     return rows, covered
 
 
-# --- efficiency ------------------------------------------------------------------------------------------
+# --- efficiency: FLOPs counted and inference times measured here ---------------------------------------
+
+def device_name(device: torch.device) -> str:
+    if device.type == "cuda":
+        return f"{device} {torch.cuda.get_device_name(device)}"
+    return f"cpu ({platform.processor() or platform.machine()})"
+
+
+def gpu_status(device: torch.device) -> dict:
+    """GPU memory used by other programs (GB) and the compute processes nvidia-smi lists (not this one)."""
+    if device.type != "cuda":
+        return {"GPU_Memory_Other_Programs_GB": float("nan"), "Other_GPU_Processes": "no GPU used"}
+    free, total = torch.cuda.mem_get_info(device)
+    other = max(0.0, (total - free - torch.cuda.memory_reserved(device)) / 1024 ** 3)
+    processes = "nvidia-smi not found"
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
+                              "--format=csv,noheader"], capture_output=True, text=True, timeout=20,
+                             check=False).stdout
+        rows = [r.strip() for r in out.splitlines() if r.strip() and not r.strip().startswith(f"{os.getpid()},")]
+        processes = "; ".join(rows) if rows else "none"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {"GPU_Memory_Other_Programs_GB": round(other, 3), "Other_GPU_Processes": processes}
+
+
+def correncodernet_net() -> nn.Module:
+    return CE106.CorrEncoderNet(n_primary_channels=1, n_aux_channels=0).eval()  # model 01_low: 0.1-0.5 Hz PPG only
+
+
+def respdiff_v3_net() -> nn.Module:
+    cfg = V3NET.MODE_CONFIGS["baseline"]
+    denoiser = V3NET.DenoiserV6(ppg_channels=len(cfg["input_features"]), base_dim=cfg["base_dim"],
+                                rnn_hidden=cfg["rnn_hidden"], dropout=cfg["dropout"],
+                                feature_dropout=cfg["feature_dropout"])
+    return V3NET.RespDiffHilbert(denoiser, timesteps=V3NET.DIFF_TIMESTEPS).eval()
+
+
+def respdiff_v3_length(dataset: str) -> int:
+    return int(round(V6.RESPDIFF_WINDOW_SEC * V6.RESPDIFF_FS[KEYS[dataset]]))
+
 
 def model_specs() -> Dict[str, dict]:
+    """Parameters and inference MFLOPs per input window of every network (counted here, on the CPU)."""
     proposed = ModelOptions().build().eval()
     per_window = count_flops(proposed, forward_call(proposed, torch.zeros(1, 1, PROPOSED_WINDOW))) / 1e6
     specs = {"Proposed": {"Parameters": count_parameters(proposed), "MFLOPs": {d: per_window for d in DATASET_ORDER},
-                          "Window": "10 s at 64 Hz, no overlap", "FLOPs_Source": "counted here"}}
-    specs[CEN] = {"Parameters": CORRENCODERNET_PARAMETERS, "MFLOPs": {d: CORRENCODERNET_MFLOPS for d in DATASET_ORDER},
-                  "Window": "10 s at 125 Hz (its quality-checked windows)",
-                  "FLOPs_Source": "FLOPs.csv of 261228_ICML_Comparison_v3 (counted from its network)"}
-    cfg = V3NET.MODE_CONFIGS["baseline"]
-    net = V3NET.DenoiserV6(ppg_channels=len(cfg["input_features"]), base_dim=cfg["base_dim"],
-                           rnn_hidden=cfg["rnn_hidden"], dropout=cfg["dropout"],
-                           feature_dropout=cfg["feature_dropout"]).eval()
+                          "Window": "10 s at 64 Hz, no overlap; batches of 48"}}
+    net = correncodernet_net()
+    width = int(round(CE106.WIN_SEC * CE106.FS_METRIC))
+    per_window = count_flops(net, forward_call(net, torch.zeros(1, 1, width))) / 1e6
+    specs[CEN] = {"Parameters": count_parameters(net), "MFLOPs": {d: per_window for d in DATASET_ORDER},
+                  "Window": f"10 s at {CE106.FS_METRIC} Hz (its quality-checked windows); batches of "
+                            f"{CE106.BATCH_SIZE}, mixed precision on the GPU"}
+    model = respdiff_v3_net()
     mflops = {}
     for dataset in DATASET_ORDER:
-        length = int(round(V6.RESPDIFF_WINDOW_SEC * V6.RESPDIFF_FS[KEYS[dataset]]))
-        y, x = torch.zeros(1, 1, length), torch.zeros(1, 1, length)
-        mflops[dataset] = RESPDIFF_V3_SAMPLE_STEPS * count_flops(net, forward_call(net, y, torch.zeros(1), x)) / 1e6
-    specs[RDV3] = {"Parameters": count_parameters(net), "MFLOPs": mflops,
-                   "Window": f"32 s every 16 s at the v3 rate; {RESPDIFF_V3_SAMPLE_STEPS} sampling steps",
-                   "FLOPs_Source": "counted here (its denoiser x sampling steps)"}
+        length = respdiff_v3_length(dataset)
+        call = forward_call(model.denoiser, torch.zeros(1, 1, length), torch.zeros(1), torch.zeros(1, 1, length))
+        mflops[dataset] = RESPDIFF_V3_SAMPLE_STEPS * count_flops(model.denoiser, call) / 1e6
+    specs[RDV3] = {"Parameters": count_parameters(model), "MFLOPs": mflops,
+                   "Window": f"32 s every 16 s at the v3 rate; {RESPDIFF_V3_SAMPLE_STEPS} sampling steps; batches of "
+                             f"{V3NET.BATCH_SIZE}"}
     return specs
 
 
-def proposed_times() -> Dict[Tuple[str, str], float]:
-    """Inference_Time_Final: ms per minute of PPG of the proposed network per subject."""
-    if not INFERENCE_TIME_CSV.is_file():
-        return {}
-    frame = pd.read_csv(INFERENCE_TIME_CSV, encoding="utf-8-sig", dtype={"Subject": str})
-    column = "Proposed Inference_ms_per_Min"
-    if column not in frame:
-        return {}
-    return {(str(r["Dataset"]), str(r["Subject"])): number(r[column]) for _, r in frame.iterrows()}
+def time_proposed(windows: int, device: torch.device) -> float:
+    return time_model(ModelOptions().build(), windows, PROPOSED_WINDOW, PROPOSED_BATCH, device)
 
 
-def correncodernet_time(dataset: str, subject: str) -> float:
-    _, timing = correncodernet_files(dataset, subject)
-    info = read_json(timing) if timing else {}
-    seconds, windows = number(info.get("Inference_Seconds")), number(info.get("Test_Windows"))
-    return 1000.0 * seconds / (windows * 10.0 / 60.0) if windows > 0 else float("nan")
+def time_correncodernet(windows: int, device: torch.device) -> float:
+    """The test prediction of 261106 (batches of 32, mixed precision on the GPU) on zero inputs."""
+    net = correncodernet_net().to(device)
+    inputs = torch.zeros(windows, 1, int(round(CE106.WIN_SEC * CE106.FS_METRIC)))
+    batch, amp = int(CE106.BATCH_SIZE), bool(CE106.USE_AMP) and device.type == "cuda"
+
+    def run() -> None:
+        with torch.no_grad():
+            for start in range(0, windows, batch):
+                with torch.cuda.amp.autocast(enabled=amp):
+                    net(inputs[start:start + batch].to(device)).float().cpu()
+    return median_seconds(run, device)
+
+
+def respdiff_v3_seconds_per_window(dataset: str, device: torch.device, cache: dict) -> float:
+    """Sampling of RespDiff v3 (its sample(), the run's sampling steps) on one batch of zero inputs, per window
+    (a whole batch of its own code on the GPU; one window on the CPU, where a batch would take minutes)."""
+    if dataset not in cache:
+        model = respdiff_v3_net().to(device)
+        batch = int(V3NET.BATCH_SIZE) if device.type == "cuda" else 1
+        x = torch.zeros(batch, 1, respdiff_v3_length(dataset))
+
+        def run() -> None:
+            with torch.no_grad():
+                model.sample(x.to(device), sample_steps=RESPDIFF_V3_SAMPLE_STEPS).float().cpu()
+        cache[dataset] = median_seconds(run, device) / batch
+        del model
+    return cache[dataset]
 
 
 # --- tables and figures ----------------------------------------------------------------------------------
@@ -1981,7 +2340,7 @@ def bar_figure(summary: pd.DataFrame, column: str, y_label: str, path: Path) -> 
         if k == 0:
             ax.set_ylabel(y_label, fontsize=9, fontfamily=FONT)
     handles = [Patch(facecolor=MODEL_COLORS[m], edgecolor=BAR_EDGE, label=m) for m in MODELS]
-    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.005, 0.995), ncol=4, frameon=False,
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.005, 0.995), ncol=len(handles), frameon=False,
                prop={"weight": "bold", "size": 9, "family": FONT})
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=300, facecolor="white")
@@ -1990,7 +2349,7 @@ def bar_figure(summary: pd.DataFrame, column: str, y_label: str, path: Path) -> 
 def wide_subjects(subjects: pd.DataFrame) -> pd.DataFrame:
     """One row per subject (the order of the final tables), the columns of every model side by side."""
     columns = ["Windows_Scored", "MAE_FFT", "PCC_plain", "PCC_fv2", "Coverage_Min", "Input_Windows",
-               "Inference_GFLOPs", "Inference_GFLOPs_per_Min", "Inference_ms_per_Min"]
+               "Inference_GFLOPs", "Inference_GFLOPs_per_Min", "Inference_Seconds", "Inference_ms_per_Min"]
     keys = subjects[["Dataset", "Subject", "Order"]].drop_duplicates().sort_values("Order")
     out = keys[["Dataset", "Subject"]].reset_index(drop=True)
     for model in MODELS:
@@ -2003,14 +2362,21 @@ def wide_subjects(subjects: pd.DataFrame) -> pd.DataFrame:
 
 def main() -> None:
     sync_paths()
-    print(f"{NAME}: results under {OUTPUT_ROOT}", flush=True)
+    use_gpu = TIMING_DEVICE != "cpu" and torch.cuda.is_available()
+    device = torch.device("cuda:0" if use_gpu else "cpu")
+    print(f"{NAME}: results under {OUTPUT_ROOT}; inference timing "
+          f"{'on ' + device_name(device) if TIMING else 'off (TIMING = False)'}", flush=True)
+    start_status = gpu_status(device)
+    if TIMING:
+        print(f"GPU memory used by other programs: {start_status['GPU_Memory_Other_Programs_GB']} GB; other GPU "
+              f"processes: {start_status['Other_GPU_Processes']}", flush=True)
+        if start_status["GPU_Memory_Other_Programs_GB"] > OTHER_GPU_WARNING_GB:
+            print("  warning: another program uses the GPU (training?); the inference times can be longer",
+                  flush=True)
     specs = model_specs()
-    times = proposed_times()
-    if not times:
-        print(f"No proposed inference times ({INFERENCE_TIME_CSV}): run Inference_Time_Final first.", flush=True)
     v6_args = types.SimpleNamespace(respdiff_root=str(RESPDIFF_V3_ROOT), respdiff_capnobase_root=str(RESPDIFF_V3_ROOT),
                                     respdiff_run_tag=RESPDIFF_V3_RUN_TAG)
-    skipped, checks, windows, subject_rows, cache, order = [], [], [], [], {}, 0
+    skipped, checks, windows, subject_rows, cache, rd_time, order = [], [], [], [], {}, {}, 0
     for dataset in DATASET_ORDER:
         try:
             recordings = read_recordings(KEYS[dataset])
@@ -2032,14 +2398,15 @@ def main() -> None:
                                 "Reason": "issue subject" if subject else "not in the data"})
                 continue
             recs, order = recordings[subject], order + 1
-            minutes = sum(len(np.asarray(r.ppg).reshape(-1)) / r.ppg_fs for r in recs) / 60.0
+            status = gpu_status(device) if TIMING else {}
+            if TIMING and status.get("GPU_Memory_Other_Programs_GB", 0.0) > OTHER_GPU_WARNING_GB:
+                print(f"  warning: other programs use {status['GPU_Memory_Other_Programs_GB']} GB of the GPU",
+                      flush=True)
             line = []
-            for model in (P261013, PA0, PA1, PA2, CEN, RDV3):
+            for model in MODELS:
                 try:
                     if model in SEED_OF:
                         series, count, source = proposed_a(SEED_OF[model], dataset, subject, cache, skipped)
-                    elif model == P261013:
-                        series, count, source = p261013(dataset, subject, checks, recs)
                     elif model == CEN:
                         series, count, source = correncodernet(dataset, subject, recs, checks)
                     else:
@@ -2048,71 +2415,85 @@ def main() -> None:
                         skipped.append({"Dataset": dataset, "Model": model, "Subject": subject, "Reason": "no outputs"})
                         continue
                     rows, covered = score_model(dataset, subject, model, recs, series)
+                    seconds = float("nan")
+                    if TIMING and count:
+                        if model in SEED_OF:
+                            seconds = time_proposed(count, device)
+                        elif model == CEN:
+                            seconds = time_correncodernet(count, device)
+                        else:
+                            seconds = respdiff_v3_seconds_per_window(dataset, device, rd_time) * count
                 except Exception as exc:  # the next model is scored
                     skipped.append({"Dataset": dataset, "Model": model, "Subject": subject,
                                     "Reason": f"not scored: {type(exc).__name__}: {exc}"})
                     continue
                 windows += rows
                 frame = pd.DataFrame(rows)
-                spec = specs["Proposed"] if model not in (CEN, RDV3) else specs[model]
-                gflops = spec["MFLOPs"][dataset] * count / 1000.0
-                if model in (CEN,):
-                    ms = correncodernet_time(dataset, subject)
-                elif model == RDV3:
-                    ms = float("nan")
-                else:
-                    ms = times.get((DATASET_LABEL[dataset], shown(dataset, subject)), float("nan"))
+                spec = specs["Proposed"] if model in SEED_OF else specs[model]
+                gflops, minutes = spec["MFLOPs"][dataset] * count / 1000.0, covered / 60.0
                 subject_rows.append({
-                    "Dataset": DATASET_LABEL[dataset], "Subject": shown(dataset, subject), "Order": order,
-                    "Model": model, "Windows_Scored": int(len(frame)),
+                    "Dataset": DATASET_LABEL[dataset], "Dataset_Key": dataset, "Subject": shown(dataset, subject),
+                    "Order": order, "Model": model, "Windows_Scored": int(len(frame)),
                     "MAE_FFT": float(frame["AE"].mean()) if len(frame) else float("nan"),
                     "PCC_plain": float(np.nanmean(frame["PCC_plain"])) if len(frame) else float("nan"),
                     "PCC_fv2": float(np.nanmean(frame["PCC_fv2"])) if len(frame) else float("nan"),
-                    "Coverage_Min": covered / 60.0, "Recording_Min": minutes, "Input_Windows": count,
-                    "Inference_GFLOPs": gflops, "Inference_GFLOPs_per_Min": gflops / minutes if minutes else np.nan,
-                    "Inference_ms_per_Min": ms, "Source": source})
+                    "Coverage_Min": minutes, "Input_Windows": int(count), "Inference_GFLOPs": gflops,
+                    "Inference_GFLOPs_per_Min": gflops / minutes if minutes else float("nan"),
+                    "Inference_Seconds": seconds,
+                    "Inference_ms_per_Min": 1000.0 * seconds / minutes if minutes else float("nan"),
+                    "Measured_On": device_name(device) if TIMING else "", **status, "Source": source})
                 line.append(f"{model} {subject_rows[-1]['MAE_FFT']:.2f}")
             print(f"  {DATASET_LABEL[dataset]} {shown(dataset, subject)}: " + ", ".join(line), flush=True)
     if not subject_rows:
         raise SystemExit("Nothing scored; check the result folders in the settings.")
     subjects = pd.DataFrame(subject_rows)
-    combination = []
-    for dataset in DATASET_ORDER:
-        source = P261013 if dataset == "BIDMC" else PA0
-        part = subjects[(subjects["Dataset"] == DATASET_LABEL[dataset]) & (subjects["Model"] == source)].copy()
-        part["Model"] = PCOMB
-        combination.append(part)
-        win = [dict(w, Model=PCOMB) for w in windows if w["Model"] == source and w["Dataset"] == DATASET_LABEL[dataset]]
-        windows += win
-    subjects = pd.concat([subjects] + combination, ignore_index=True)
     summary = summary_of(subjects)
-    efficiency = pd.DataFrame([{"Model": m, "Parameters": s["Parameters"], "Input_Window": s["Window"],
-                                **{f"Inference_MFLOPs_per_Window {DATASET_LABEL[d]}": s["MFLOPs"][d]
-                                   for d in DATASET_ORDER}, "FLOPs_Source": s["FLOPs_Source"]}
-                               for m, s in specs.items()])
+    measures = {column: (label, 3) for column, label in MEASURE_COLUMNS.items()}
+    measures["Inference_ms_per_Min"] = ("Inference time (ms per minute of PPG)", 3)  # GFLOPs: fixed per model
+    stats = subjects.drop(columns=["Dataset"]).rename(columns={"Dataset_Key": "Dataset"})
+    _, friedman, posthoc = compare(stats, list(MODELS), measures)
+    for frame in (friedman, posthoc):
+        if len(frame):
+            frame["Group"] = frame["Group"].map(lambda g: DATASET_LABEL.get(g, g))
+    efficiency = []
+    for model in MODELS:
+        spec = specs["Proposed"] if model in SEED_OF else specs[model]
+        rows = subjects[subjects["Model"] == model]
+        efficiency.append({"Model": model, "Parameters": spec["Parameters"], "Input_Window": spec["Window"],
+                           **{f"Inference_MFLOPs_per_Window {DATASET_LABEL[d]}": spec["MFLOPs"][d]
+                              for d in DATASET_ORDER},
+                           "Inference_GFLOPs_per_Min (all)": mean_sd(rows["Inference_GFLOPs_per_Min"].dropna(), 3),
+                           "Inference_ms_per_Min (all)": mean_sd(rows["Inference_ms_per_Min"].dropna(), 3)})
     settings = pd.DataFrame([
-        ("Proposed 261013", f"{P261013_ROOTS['BIDMC']} (BIDMC, In-House), {P261013_ROOTS['CapnoBase']} (CapnoBase); "
-                            "member m0 of WD_Selection's weight decay"),
-        ("Proposed A seeds", f"{PROPOSED_ROOT}\\A_as_recorded\\seed{{0,1,2}}"),
-        ("Proposed combination", "In-House and CapnoBase: Proposed A seed 0; BIDMC: Proposed 261013"),
-        ("CorrEncoderNet (261106)", f"models {CORRENCODERNET_MODELS}; outputs and inference times of the 261228 "
-                                    f"comparisons ({', '.join(str(r) for r in CORRENCODERNET_RUNS)}); windows placed "
-                                    f"by their stored references (|r| >= {MATCH_MIN_R})"),
+        ("Proposed", f"{PROPOSED_ROOT}\\A_as_recorded\\seed{{0,1,2}} (Proposed_Model_fv, condition A), each seed on "
+                     "its own"),
+        ("CorrEncoderNet (261106)", f"models {CORRENCODERNET_MODELS}; their outputs kept by the 261228 comparisons "
+                                    f"({', '.join(str(r) for r in CORRENCODERNET_RUNS)}); windows placed by their "
+                                    f"stored references (|r| >= {MATCH_MIN_R})"),
         ("RespDiff v3", f"{RESPDIFF_V3_ROOT}, run {RESPDIFF_V3_RUN_TAG}, Baseline outputs placed by "
                         "261108_Wavefom_Comparison_v6 (|r| >= 0.98)"),
         ("Windows", "60 s every 20 s on each model's covered parts, joined over its gaps (Joined_Over_Gap); the "
                     "reference measurable"),
         ("MAE_FFT / PCC", "RespDiff's reference and FFT rate; PCC_plain without alignment; PCC_fv2 after one sign and "
                           "lag (<= 3 s) alignment per recording"),
-        ("Inference time", f"Proposed: {INFERENCE_TIME_CSV} (one network for every form); CorrEncoderNet: the 261228 "
-                           "comparison's measurement (ms per minute of its tested windows); RespDiff v3: none "
-                           "recorded"),
-        ("GFLOPs", "forward FLOPs per input window x the subject's input windows; per minute of the recordings"),
+        ("GFLOPs", "inference FLOPs per input window counted here (2 per multiply-add of every convolution, linear and "
+                   "recurrent layer; RespDiff v3: its denoiser x sampling steps) x the subject's input windows; per "
+                   "minute of the PPG its outputs cover (Coverage_Min)"),
+        ("Inference time", ("measured here on " + device_name(device) + "; zero inputs of the subject's window count; "
+                            "1 warm-up, median of " + str(TIMING_REPEATS) + " runs; Proposed batches of "
+                            f"{PROPOSED_BATCH}, CorrEncoderNet batches of {CE106.BATCH_SIZE} with mixed precision on "
+                            "the GPU (its code), RespDiff v3 one batch per dataset timed and scaled by its windows; "
+                            "per minute of the PPG its outputs cover") if TIMING else "not measured (TIMING = False)"),
+        ("GPU at the start", f"memory used by other programs {start_status['GPU_Memory_Other_Programs_GB']} GB; "
+                             f"other GPU processes: {start_status['Other_GPU_Processes']}"),
+        ("Statistics", "Friedman per group and Wilcoxon signed-rank per pair (Bonferroni over the pairs) on the "
+                       "subjects every model has: MAE, both PCCs and the inference time (GFLOPs are fixed per model)"),
         ("Issue subjects", "left out: " + "; ".join(f"{d} {', '.join(s)}" for d, s in ISSUE_SUBJECTS.items())),
         ("Made", time.strftime("%Y-%m-%d %H:%M:%S"))], columns=["Item", "Value"])
     sheets = {"Summary": summary, "Subjects": wide_subjects(subjects),
-              "Subjects_Long": subjects.drop(columns=["Order"]), "Windows": pd.DataFrame(windows),
-              "Efficiency": efficiency, "Data_Check": pd.DataFrame(checks),
+              "Subjects_Long": subjects.drop(columns=["Order", "Dataset_Key"]), "Friedman": friedman,
+              "Posthoc": posthoc, "Efficiency": pd.DataFrame(efficiency), "Windows": pd.DataFrame(windows),
+              "Data_Check": pd.DataFrame(checks),
               "Skipped": pd.DataFrame(skipped, columns=["Dataset", "Model", "Subject", "Reason"]), "Settings": settings}
     csv_dir = OUTPUT_ROOT / "CSV"
     csv_dir.mkdir(parents=True, exist_ok=True)
@@ -2129,8 +2510,10 @@ def main() -> None:
             bar_figure(summary, column, label, OUTPUT_ROOT / "Figures" / f"{column.replace('_FFT', '')}.png")
         except Exception as exc:
             print(f"bar graph of {column} not written ({type(exc).__name__}: {exc})", flush=True)
-    table = summary.pivot_table(index="Model", columns="Group", values="MAE_FFT Mean ± SD", aggfunc="first")
-    print("\nMAE_FFT (mean ± SD):\n" + table.to_string(), flush=True)
+    for column in ("MAE_FFT", "PCC_plain", "PCC_fv2", "Inference_ms_per_Min", "Inference_GFLOPs_per_Min"):
+        table = summary.pivot_table(index="Model", columns="Group", values=f"{column} Mean ± SD", aggfunc="first")
+        print(f"\n{column} (mean ± SD):\n" + table.reindex(list(MODELS)).to_string(),
+              flush=True)
     print(f"\n{NAME}: {subjects['Subject'].nunique()} subjects; results under {OUTPUT_ROOT}", flush=True)
 
 
