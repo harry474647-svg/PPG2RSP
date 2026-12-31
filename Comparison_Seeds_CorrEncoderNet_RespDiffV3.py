@@ -2015,6 +2015,20 @@ def shown(dataset: str, subject: str) -> str:
     return f"IH-{subject.split('_')[0]}" if dataset == "STEAM2" else str(int(subject))
 
 
+def pseudonymized(frame: pd.DataFrame, aliases: Dict[str, str]) -> pd.DataFrame:
+    """Every In-House subject id (with initials) in the text of a table, file paths included, as IH-<number>."""
+    if not aliases or not len(frame):
+        return frame
+    pattern = re.compile(r"(?<![0-9A-Za-z])(" + "|".join(re.escape(a) for a in sorted(aliases, key=len, reverse=True))
+                         + r")(?![0-9A-Za-z])")
+    frame = frame.copy()
+    for column in frame.columns:
+        if frame[column].dtype == object or pd.api.types.is_string_dtype(frame[column]):
+            frame[column] = [pattern.sub(lambda m: aliases[m.group(1)], v) if isinstance(v, str) else v
+                             for v in frame[column]]
+    return frame
+
+
 def runs_of(mask: np.ndarray) -> List[Tuple[int, int]]:
     edges = np.flatnonzero(np.diff(np.concatenate([[0], np.asarray(mask, dtype=np.int8), [0]])))
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2])]
@@ -2377,6 +2391,7 @@ def main() -> None:
     v6_args = types.SimpleNamespace(respdiff_root=str(RESPDIFF_V3_ROOT), respdiff_capnobase_root=str(RESPDIFF_V3_ROOT),
                                     respdiff_run_tag=RESPDIFF_V3_RUN_TAG)
     skipped, checks, windows, subject_rows, cache, rd_time, order = [], [], [], [], {}, {}, 0
+    aliases: Dict[str, str] = {}  # In-House subject id -> IH-<number> (every output table)
     for dataset in DATASET_ORDER:
         try:
             recordings = read_recordings(KEYS[dataset])
@@ -2385,6 +2400,8 @@ def main() -> None:
                             "Reason": f"data not read: {type(exc).__name__}: {exc}"})
             print(f"{dataset}: data not read ({exc})", flush=True)
             continue
+        if dataset == "STEAM2":
+            aliases.update({s: shown(dataset, s) for s in recordings})
         try:
             rd_files = V6.respdiff_files(v6_args, dataset)
         except Exception as exc:
@@ -2495,6 +2512,7 @@ def main() -> None:
               "Posthoc": posthoc, "Efficiency": pd.DataFrame(efficiency), "Windows": pd.DataFrame(windows),
               "Data_Check": pd.DataFrame(checks),
               "Skipped": pd.DataFrame(skipped, columns=["Dataset", "Model", "Subject", "Reason"]), "Settings": settings}
+    sheets = {name: pseudonymized(frame, aliases) for name, frame in sheets.items()}
     csv_dir = OUTPUT_ROOT / "CSV"
     csv_dir.mkdir(parents=True, exist_ok=True)
     for name, frame in sheets.items():

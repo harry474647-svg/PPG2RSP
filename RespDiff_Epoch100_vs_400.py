@@ -1059,6 +1059,20 @@ def public(dataset: str, subject: str) -> str:
         return "IH-?" if dataset == "STEAM2" else str(subject)
 
 
+def pseudonymized(frame: pd.DataFrame, aliases: Dict[str, str]) -> pd.DataFrame:
+    """Every In-House subject id (with initials) in the text of a table, file paths included, as IH-<number>."""
+    if not aliases or not len(frame):
+        return frame
+    pattern = re.compile(r"(?<![0-9A-Za-z])(" + "|".join(re.escape(a) for a in sorted(aliases, key=len, reverse=True))
+                         + r")(?![0-9A-Za-z])")
+    frame = frame.copy()
+    for column in frame.columns:
+        if frame[column].dtype == object or pd.api.types.is_string_dtype(frame[column]):
+            frame[column] = [pattern.sub(lambda m: aliases[m.group(1)], v) if isinstance(v, str) else v
+                             for v in frame[column]]
+    return frame
+
+
 def runs_of(mask: np.ndarray) -> List[Tuple[int, int]]:
     edges = np.flatnonzero(np.diff(np.concatenate([[0], np.asarray(mask, dtype=np.int8), [0]])))
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2])]
@@ -1193,8 +1207,11 @@ def main() -> None:
     print(f"{NAME}: {', '.join(f'{m} {RUNS[m][0]}' for m in MODELS)} ({VARIANT}); issue subjects left out; "
           f"results under {OUTPUT_ROOT}", flush=True)
     subject_rows, windows, checks, skipped = [], [], [], []
+    aliases: Dict[str, str] = {}  # In-House subject id -> IH-<number> (every output table)
     for d_index, dataset in enumerate(DATASET_ORDER):
         folds = {label: run_folds(label, dataset, skipped) for label in MODELS}
+        if dataset == "STEAM2":
+            aliases.update({s: public(dataset, s) for f in folds.values() for s in f})
         if not any(folds.values()):
             skipped.append({"Dataset": dataset, "Model": "both", "Subject": "", "Reason": "no fold results"})
             continue
@@ -1204,6 +1221,8 @@ def main() -> None:
             skipped.append({"Dataset": dataset, "Model": "both", "Subject": "",
                             "Reason": f"data not read: {type(exc).__name__}: {exc}"})
             continue
+        if dataset == "STEAM2":
+            aliases.update({s: public(dataset, s) for s in recordings})
         for position, number_in_order in enumerate(SUBJECT_ORDER[dataset]):
             subject = subject_id(dataset, number_in_order, list(recordings))
             if subject is None:
@@ -1308,6 +1327,7 @@ def main() -> None:
               "Wilcoxon": wilcoxon_table, "Efficiency": pd.DataFrame(efficiency), "Windows": pd.DataFrame(windows),
               "Data_Check": pd.DataFrame(checks),
               "Skipped": pd.DataFrame(skipped, columns=["Dataset", "Model", "Subject", "Reason"]), "Settings": settings}
+    sheets = {name: pseudonymized(frame, aliases) for name, frame in sheets.items()}
     csv_dir = OUTPUT_ROOT / "CSV"
     csv_dir.mkdir(parents=True, exist_ok=True)
     for name, frame in sheets.items():
