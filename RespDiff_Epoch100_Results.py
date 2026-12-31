@@ -1,42 +1,35 @@
 # -*- coding: utf-8 -*-
-r"""RespDiff_Epoch100_vs_400: the official RespDiff (261124 / 261126 code, model respdiff_fft) trained with 100 epochs
-against the same code trained with 400 epochs, per subject: MAE, PCC, inference time, FLOPs and the training time
-(nothing is trained or run again; F5 once).
+r"""RespDiff_Epoch100_Results: the results of the official RespDiff (261124 / 261126 code, model respdiff_fft)
+trained with 100 epochs, per subject: MAE, PCC, inference time, FLOPs and the training time (nothing is trained or
+run again; F5 once).
 
-Runs (RUNS below; the same code, seeds and data, only the epochs and the results folder differ)
-  RespDiff 100 epochs  D:\PPG2RSP_RRWaveNet_Inspired\261124_RespDiff_Official_AllDatasets\respdiff_fft: the folds of
-                       261126_RespDiff_Official_AllDatasets_Epoch100 (100 epochs). That folder can also hold folds the
-                       first 261124 run trained with 400 epochs: only the folds whose Training_Key says 100 epochs
-                       are used, the others are listed in Skipped.
-  RespDiff 400 epochs  D:\PPG2RSP_RRWaveNet_Inspired\261124_RespDiff_Official_AllDatasets_v2\respdiff_fft: the run of
-                       the final comparison (400 epochs; STEAM2 19_KSM from its rerun in the same folder).
-  Per fold: Fold_Results\{subject}_ddpm50.json (Training_Key with the epochs, training and sampling time) and
-  Predictions\{subject}_ddpm50.npz (the 5 s outputs of every recording, 30 Hz).
+Results read (RUN_ROOT below)
+  D:\PPG2RSP_RRWaveNet_Inspired\261124_RespDiff_Official_AllDatasets\respdiff_fft: the folds of
+  261126_RespDiff_Official_AllDatasets_Epoch100 (100 epochs). That folder can also hold folds the first 261124 run
+  trained with 400 epochs: only the folds whose Training_Key says 100 epochs are used, the others are listed in
+  Skipped. Per fold: Fold_Results\{subject}_ddpm50.json (Training_Key with the epochs, training and sampling time)
+  and Predictions\{subject}_ddpm50.npz (the 5 s outputs of every recording, 30 Hz).
 Scoring (the reference and rules of Comparison_fv2_fv3 / Comparison_Final / Comparison_Seeds_CorrEncoderNet_
 RespDiffV3, copied unchanged): RespDiff's reference (raw respiratory signal, 30 Hz, 1 Hz low-pass, [0, 1] per 5 s;
-checked against the reference each run stored, Data_Check), outputs low-passed at 1 Hz, 60 s windows every 20 s
+checked against the reference the run stored, Data_Check), outputs low-passed at 1 Hz, 60 s windows every 20 s
 where the reference is measurable; MAE_FFT = mean |FFT rate error| (breaths/min); PCC_plain = Pearson r in the window
 (no alignment); PCC_fv2 = Pearson r after one sign and lag (<= 3 s) alignment per recording; subject = mean of its
 windows.
 Efficiency
-  inference time  the sampling time each run recorded for the fold (Sampling_Seconds: DDPM 50 steps x 100 samples
-                  per 5 s segment), per minute of the PPG of the subject
+  inference time  the sampling time the run recorded for the fold (Sampling_Seconds: DDPM 50 steps x 100 samples per
+                  5 s segment), per minute of the PPG of the subject
   FLOPs           counted here (2 per multiply-add of every convolution, linear and recurrent layer): the PPG
-                  encoders once and the noise network 50 steps x the fold's samples per 5 s segment, x the
-                  subject's segments; training: 3 x one forward pass per training segment per epoch, x the epochs
-  training        the training time each run recorded for the fold (Training_Seconds), per fold and per epoch, and
-                  its peak GPU memory (not recorded for a reused trained model)
-Statistics: Wilcoxon signed-rank test 100 vs 400 epochs per dataset and over all datasets, on the subjects both runs
-have (the Summary uses the same subjects): MAE, both PCCs, inference time, training time (the FLOPs are fixed by the
-network and the epochs and not tested).
-Issue subjects left out; subjects in the order of the final tables (CapnoBase, BIDMC, In-House as IH-<number>).
+                  encoders once and the noise network 50 steps x the fold's samples per 5 s segment, x the subject's
+                  segments
+  training time   the training time the run recorded for the fold (Training_Seconds), per fold and per epoch
+Summary: mean ± SD over the subjects per dataset and over all datasets. Issue subjects left out; subjects in the
+order of the final tables (CapnoBase, BIDMC, In-House as IH-<number>).
 
-Results (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\RespDiff_Epoch100_vs_400):
-  CSV\ (written first) and RespDiff_Epoch100_vs_400.xlsx: Summary, Subjects, Subjects_Long, Wilcoxon, Efficiency,
-  Windows, Data_Check, Skipped, Settings
+Results (OUTPUT_ROOT = D:\PPG2RSP_RRWaveNet_Inspired\RespDiff_Epoch100_Results):
+  CSV\ (written first) and RespDiff_Epoch100_Results.xlsx: Summary, Subjects, Windows, Efficiency, Data_Check,
+  Skipped, Settings
 """
 import csv
-import itertools
 import json
 import math
 import re
@@ -52,7 +45,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from scipy.signal import butter, filtfilt, resample
-from scipy.stats import friedmanchisquare, wilcoxon
 
 # --- copied unchanged from Comparison_fv2_fv3.py ---
 WORKSPACE = Path(r"D:\PPG2RSP_RRWaveNet_Inspired")
@@ -780,11 +772,9 @@ def respiratory_rate(signal: np.ndarray, sampling_rate: float = FS) -> float:
 DATASETS = ("STEAM2", "BIDMC", "CapnoBase")
 KEYS = {"STEAM2": "steam2", "BIDMC": "bidmc", "CapnoBase": "capnobase"}
 DEFAULT_FS = {"capnobase": 300.0, "bidmc": 125.0, "steam2": 200.0}  # as the codes of the models
-ALL = "All datasets"
 RD_SEGMENT_LEN = int(FS * SEGMENT_SEC)  # 5 s at 30 Hz (SEGMENT_LEN of RespDiff)
 EVAL_WINDOW, EVAL_HOP = int(RR_WINDOW), int(RR_HOP)  # fv2: 60 s and 20 s at 30 Hz (RespDiff)
 MAX_LAG = int(round(PCC_MAX_LAG_SEC * FS))
-TRAINING_FLOPS_FACTOR = 3.0  # forward + backward = 3 x forward
 
 
 @dataclass
@@ -935,86 +925,16 @@ def mean_sd(values: Sequence[float], decimals: int) -> str:
     return f"{np.mean(values):.{decimals}f} ± {sd:.{decimals}f}"
 
 
-def stars(p: float) -> str:
-    if not np.isfinite(p):
-        return ""
-    return "**" if p < 0.01 else "*" if p < 0.05 else "ns"
-
-
-def dataset_groups(frame: pd.DataFrame) -> List[Tuple[str, pd.DataFrame]]:
-    present = [d for d in DATASETS if d in set(frame["Dataset"])]
-    out = [(d, frame[frame["Dataset"] == d]) for d in present]
-    if len(present) > 1:
-        out.append((ALL, frame[frame["Dataset"].isin(present)]))
-    return out
-
-
-def blocks(frame: pd.DataFrame, column: str, order: Sequence[str]) -> pd.DataFrame:
-    """Subjects x models of a measure: the models with values, the subjects every one of them has."""
-    table = frame.pivot_table(index=["Dataset", "Subject"], columns="Model", values=column, aggfunc="first")
-    table = table.reindex(columns=[m for m in order if m in table.columns])
-    return table.dropna(axis=1, how="all").dropna()
-
-
-def friedman_p(table: pd.DataFrame) -> Tuple[float, float]:
-    if table.shape[1] < 3 or table.shape[0] < 2:
-        return float("nan"), float("nan")
-    try:
-        statistic, p = friedmanchisquare(*[table[c].to_numpy() for c in table.columns])
-        return float(statistic), float(p)
-    except ValueError:
-        return float("nan"), float("nan")
-
-
-def wilcoxon_p(a: np.ndarray, b: np.ndarray) -> Tuple[float, float]:
-    if len(a) < 1 or np.allclose(a, b):
-        return float("nan"), float("nan")
-    try:
-        statistic, p = wilcoxon(a, b)
-        return float(statistic), float(p)
-    except ValueError:
-        return float("nan"), float("nan")
-
-
-def compare(subjects: pd.DataFrame, order: Sequence[str], measures: Dict[str, Tuple[str, int]]
-            ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    summary, friedman, posthoc = [], [], []
-    for group, part in dataset_groups(subjects):
-        for column, (label, decimals) in measures.items():
-            table = blocks(part, column, order)
-            for model in table.columns:
-                values = table[model].to_numpy()
-                summary.append({"Group": group, "Measure": label, "Model": model, "N_Subjects": len(values),
-                                "Mean": float(np.mean(values)) if len(values) else float("nan"),
-                                "SD": float(np.std(values, ddof=1)) if len(values) > 1 else float("nan"),
-                                "Mean ± SD": mean_sd(values, decimals)})
-            statistic, p = friedman_p(table)
-            friedman.append({"Group": group, "Measure": label, "Models": " / ".join(table.columns),
-                             "N_Subjects": len(table), "Chi2": statistic, "P": p, "Significance": stars(p)})
-            pairs = list(itertools.combinations(table.columns, 2))
-            for first, second in pairs:
-                statistic, p = wilcoxon_p(table[first].to_numpy(), table[second].to_numpy())
-                corrected = min(1.0, p * len(pairs)) if np.isfinite(p) else float("nan")
-                posthoc.append({"Group": group, "Measure": label, "Model_A": first, "Model_B": second,
-                                "N_Subjects": len(table), "Mean_A": float(table[first].mean()),
-                                "Mean_B": float(table[second].mean()), "W": statistic, "P": p,
-                                "P_Bonferroni": corrected, "Significance": stars(corrected)})
-    return pd.DataFrame(summary), pd.DataFrame(friedman), pd.DataFrame(posthoc)
-
-
 # ===========================================================================
-# RespDiff_Epoch100_vs_400
+# RespDiff_Epoch100_Results
 # ===========================================================================
-NAME = "RespDiff_Epoch100_vs_400"
+NAME = "RespDiff_Epoch100_Results"
 OUTPUT_ROOT = WORKSPACE / NAME
-VARIANT = "respdiff_fft"  # the model folder of the runs (respdiff_fft: the default of the RespDiff code)
-SAMPLING = "ddpm50"  # the sampling of the runs (file names {subject}_ddpm50)
-EPOCH100, EPOCH400 = "RespDiff 100 epochs", "RespDiff 400 epochs"
-RUNS = {  # label -> (results folder of the run, epochs of the folds used)
-    EPOCH100: (WORKSPACE / "261124_RespDiff_Official_AllDatasets", 100),
-    EPOCH400: (WORKSPACE / "261124_RespDiff_Official_AllDatasets_v2", 400),
-}
-MODELS = tuple(RUNS)
+RUN_LABEL = "RespDiff 100 epochs"
+RUN_ROOT = WORKSPACE / "261124_RespDiff_Official_AllDatasets"  # results folder of the 100-epoch run
+RUN_EPOCHS = 100  # only the folds trained with these epochs are used
+VARIANT = "respdiff_fft"  # the model folder of the run (respdiff_fft: the default of the RespDiff code)
+SAMPLING = "ddpm50"  # the sampling of the run (file names {subject}_ddpm50)
 DATASET_ORDER = ("CapnoBase", "BIDMC", "STEAM2")  # the order of the final tables
 DATASET_LABEL = {"CapnoBase": "CapnoBase", "BIDMC": "BIDMC", "STEAM2": "In-House"}
 SUBJECT_ORDER = {
@@ -1025,15 +945,8 @@ SUBJECT_ORDER = {
                3, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 4, 50, 5, 9),
 }
 SEGMENTS_PER_MIN = 60.0 / (RD_SEGMENT_LEN / FS)  # 5 s segments
-# measure -> (label, decimals); TESTED: the measures of the Wilcoxon tests
-MEASURES = {"MAE_FFT": ("MAE (breaths/min)", 3), "PCC_plain": ("PCC (no alignment)", 3),
-            "PCC_fv2": ("PCC (sign and lag aligned per recording)", 3),
-            "Inference_ms_per_Min": ("Inference time (ms per minute of PPG)", 1),
-            "Inference_GFLOPs_per_Min": ("Inference GFLOPs per minute of PPG", 1),
-            "Training_Min_per_Fold": ("Training time (min per fold)", 1),
-            "Training_Sec_per_Epoch": ("Training time (s per epoch)", 2),
-            "Training_TFLOPs_per_Fold": ("Training TFLOPs per fold", 1)}
-TESTED = ("MAE_FFT", "PCC_plain", "PCC_fv2", "Inference_ms_per_Min", "Training_Min_per_Fold", "Training_Sec_per_Epoch")
+SUMMARY_COLUMNS = {"MAE_FFT": 3, "PCC_plain": 3, "PCC_fv2": 3, "Inference_ms_per_Min": 1,
+                   "Inference_GFLOPs_per_Min": 1, "Training_Min_per_Fold": 1, "Training_Sec_per_Epoch": 2}
 
 
 def subject_id(dataset: str, position: int, available: Sequence[str]) -> Optional[str]:
@@ -1078,22 +991,21 @@ def runs_of(mask: np.ndarray) -> List[Tuple[int, int]]:
     return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2])]
 
 
-def run_folds(label: str, dataset: str, skipped: List[dict]) -> Dict[str, dict]:
-    """The folds of a run trained with its epochs: outputs and the training and sampling the run recorded."""
-    folder, epochs = RUNS[label]
-    root = folder / VARIANT / dataset
+def run_folds(dataset: str, skipped: List[dict]) -> Dict[str, dict]:
+    """The folds of the run trained with RUN_EPOCHS: outputs and the training and sampling the run recorded."""
+    root = RUN_ROOT / VARIANT / dataset
     folds = {}
     for path in sorted((root / "Fold_Results").glob(f"*_{SAMPLING}.json")):
         info = read_json(path)
         subject = str(info.get("Subject", path.name[: -len(f"_{SAMPLING}.json")]))
         key = info.get("Training_Key") or {}
-        if number(key.get("Epochs")) != epochs:
-            skipped.append({"Dataset": dataset, "Model": label, "Subject": public(dataset, subject),
-                            "Reason": f"trained with {key.get('Epochs')} epochs ({key.get('Code')}), not {epochs}"})
+        if number(key.get("Epochs")) != RUN_EPOCHS:
+            skipped.append({"Dataset": dataset, "Subject": public(dataset, subject),
+                            "Reason": f"trained with {key.get('Epochs')} epochs ({key.get('Code')}), not {RUN_EPOCHS}"})
             continue
         npz = root / "Predictions" / f"{subject}_{SAMPLING}.npz"
         if not npz.is_file():
-            skipped.append({"Dataset": dataset, "Model": label, "Subject": public(dataset, subject),
+            skipped.append({"Dataset": dataset, "Subject": public(dataset, subject),
                             "Reason": f"no prediction file ({SAMPLING}.npz)"})
             continue
         logged = float("nan")
@@ -1102,9 +1014,7 @@ def run_folds(label: str, dataset: str, skipped: List[dict]) -> Dict[str, dict]:
         except (OSError, ValueError):
             pass
         folds[subject] = {"npz": npz, "epochs": number(key.get("Epochs")), "code": key.get("Code"),
-                          "train_segments": number(key.get("Train_Segments")),
                           "training_seconds": number(info.get("Training_Seconds")),
-                          "training_peak_gb": number(info.get("Training_Peak_GPU_GB")),
                           "sampling_seconds": number(info.get("Sampling_Seconds")),
                           "n_samples": number(info.get("N_Samples")), "logged_epochs": logged}
     return folds
@@ -1124,8 +1034,8 @@ def respdiff_flops() -> dict:
     return {"Parameters": count_parameters(pipeline), "Encoders": float(encoders), "Head": float(head)}
 
 
-def score_model(dataset: str, subject: str, model: str, recs, series: dict) -> List[dict]:
-    """Every 60 s window (every 20 s) of the recordings the model has an output for; MAE and both PCCs (the scoring
+def score_model(dataset: str, subject: str, recs, series: dict) -> List[dict]:
+    """Every 60 s window (every 20 s) of the recordings the run has an output for; MAE and both PCCs (the scoring
     of Comparison_Seeds_CorrEncoderNet_RespDiffV3; RespDiff covers every recording from its start)."""
     rows = []
     padlen = 3 * max(len(LOWPASS_A), len(LOWPASS_B))
@@ -1149,7 +1059,7 @@ def score_model(dataset: str, subject: str, model: str, recs, series: dict) -> L
             if not measurable(raw_c, present_c, start):
                 continue
             rr_ref, rr = respiratory_rate(reference[start:end]), respiratory_rate(out[start:end])
-            rows.append({"Dataset": DATASET_LABEL[dataset], "Subject": shown(dataset, subject), "Model": model,
+            rows.append({"Dataset": DATASET_LABEL[dataset], "Subject": shown(dataset, subject),
                          "Recording": rec.name if dataset != "STEAM2" else rec.name[len(subject) + 1:],
                          "Start_Sec": index[start] / FS, "RR_Reference": rr_ref, "RR_Output": rr,
                          "AE": abs(rr - rr_ref), "PCC_plain": pearson(out[start:end], reference[start:end]),
@@ -1157,176 +1067,130 @@ def score_model(dataset: str, subject: str, model: str, recs, series: dict) -> L
     return rows
 
 
-def subject_row(dataset: str, subject: str, label: str, fold: dict, rows: List[dict], segments: int,
-                flops: dict) -> dict:
+def subject_row(dataset: str, subject: str, fold: dict, rows: List[dict], segments: int, flops: dict) -> dict:
     frame = pd.DataFrame(rows)
     minutes = segments * RD_SEGMENT_LEN / FS / 60.0
     samples = fold["n_samples"] if np.isfinite(fold["n_samples"]) else float(N_SAMPLES)
     per_segment = flops["Encoders"] + int(NUM_STEPS) * samples * flops["Head"]
-    train_pass = TRAINING_FLOPS_FACTOR * (flops["Encoders"] + flops["Head"])
 
     def mean_of(column: str) -> float:
         return float(np.nanmean(frame[column])) if len(frame) and frame[column].notna().any() else float("nan")
-    return {"Dataset": DATASET_LABEL[dataset], "Dataset_Key": dataset, "Subject": shown(dataset, subject),
-            "Model": label, "Epochs": fold["epochs"], "Samples_per_Segment": samples,
+    return {"Dataset": DATASET_LABEL[dataset], "Subject": shown(dataset, subject), "Epochs": fold["epochs"],
             "Windows_Scored": int(len(frame)),
             "MAE_FFT": float(frame["AE"].mean()) if len(frame) else float("nan"),
             "PCC_plain": mean_of("PCC_plain"), "PCC_fv2": mean_of("PCC_fv2"),
-            "Segments": int(segments), "Minutes_of_PPG": minutes,
+            "Segments": int(segments), "Minutes_of_PPG": minutes, "Samples_per_Segment": samples,
             "Inference_Seconds": fold["sampling_seconds"],
             "Inference_ms_per_Min": 1000.0 * fold["sampling_seconds"] / minutes if minutes else float("nan"),
             "Inference_GFLOPs": segments * per_segment / 1e9,
             "Inference_GFLOPs_per_Min": SEGMENTS_PER_MIN * per_segment / 1e9,
             "Training_Min_per_Fold": fold["training_seconds"] / 60.0,
-            "Training_Sec_per_Epoch": fold["training_seconds"] / fold["epochs"],
-            "Training_Peak_GPU_GB": fold["training_peak_gb"], "Train_Segments": fold["train_segments"],
-            "Training_TFLOPs_per_Epoch": train_pass * fold["train_segments"] / 1e12,
-            "Training_TFLOPs_per_Fold": train_pass * fold["train_segments"] * fold["epochs"] / 1e12,
-            "Trained_By": fold["code"]}
+            "Training_Sec_per_Epoch": fold["training_seconds"] / fold["epochs"], "Trained_By": fold["code"]}
 
 
-def wide_subjects(subjects: pd.DataFrame) -> pd.DataFrame:
-    """One row per subject (the order of the final tables): every measure of both runs side by side and the
-    difference 100 - 400 epochs of MAE and PCC."""
-    columns = ["Epochs", "Windows_Scored", "MAE_FFT", "PCC_plain", "PCC_fv2", "Inference_ms_per_Min",
-               "Inference_GFLOPs", "Training_Min_per_Fold", "Training_Sec_per_Epoch", "Training_TFLOPs_per_Fold"]
-    keys = subjects[["Dataset", "Subject", "Order"]].drop_duplicates().sort_values("Order")
-    out = keys[["Dataset", "Subject"]].reset_index(drop=True)
-    parts = {model: subjects[subjects["Model"] == model].set_index(["Dataset", "Subject"]) for model in MODELS}
-    for column in columns:
-        for model in MODELS:
-            out[f"{column} {model}"] = [parts[model][column].get((d, s), np.nan)
-                                        for d, s in zip(out["Dataset"], out["Subject"])]
-        if column in ("MAE_FFT", "PCC_plain", "PCC_fv2"):
-            out[f"{column} difference (100 - 400)"] = out[f"{column} {EPOCH100}"] - out[f"{column} {EPOCH400}"]
-    return out
+def summary_of(subjects: pd.DataFrame) -> pd.DataFrame:
+    """Mean ± SD over the subjects per dataset and over all datasets."""
+    groups = [(DATASET_LABEL[d], subjects[subjects["Dataset"] == DATASET_LABEL[d]]) for d in DATASET_ORDER]
+    out = []
+    for group, part in groups + [("All datasets", subjects)]:
+        if not len(part):
+            continue
+        item = {"Group": group, "N_Subjects": int(len(part))}
+        for column, decimals in SUMMARY_COLUMNS.items():
+            values = pd.to_numeric(part[column], errors="coerce").dropna().to_numpy()
+            item[f"{column} Mean"] = float(np.mean(values)) if len(values) else float("nan")
+            item[f"{column} SD"] = float(np.std(values, ddof=1)) if len(values) > 1 else float("nan")
+            item[f"{column} Mean ± SD"] = mean_sd(values, decimals)
+        out.append(item)
+    return pd.DataFrame(out)
 
 
 def main() -> None:
     flops = respdiff_flops()
-    print(f"{NAME}: {', '.join(f'{m} {RUNS[m][0]}' for m in MODELS)} ({VARIANT}); issue subjects left out; "
-          f"results under {OUTPUT_ROOT}", flush=True)
+    print(f"{NAME}: {RUN_ROOT}\\{VARIANT}, folds of {RUN_EPOCHS} epochs; issue subjects left out; results under "
+          f"{OUTPUT_ROOT}", flush=True)
     subject_rows, windows, checks, skipped = [], [], [], []
     aliases: Dict[str, str] = {}  # In-House subject id -> IH-<number> (every output table)
-    for d_index, dataset in enumerate(DATASET_ORDER):
-        folds = {label: run_folds(label, dataset, skipped) for label in MODELS}
+    for dataset in DATASET_ORDER:
+        folds = run_folds(dataset, skipped)
         if dataset == "STEAM2":
-            aliases.update({s: public(dataset, s) for f in folds.values() for s in f})
-        if not any(folds.values()):
-            skipped.append({"Dataset": dataset, "Model": "both", "Subject": "", "Reason": "no fold results"})
+            aliases.update({s: public(dataset, s) for s in folds})
+        if not folds:
+            skipped.append({"Dataset": dataset, "Subject": "", "Reason": "no fold results"})
             continue
         try:
             recordings = read_recordings(KEYS[dataset])
         except Exception as exc:
-            skipped.append({"Dataset": dataset, "Model": "both", "Subject": "",
-                            "Reason": f"data not read: {type(exc).__name__}: {exc}"})
+            skipped.append({"Dataset": dataset, "Subject": "", "Reason": f"data not read: {type(exc).__name__}: {exc}"})
             continue
         if dataset == "STEAM2":
             aliases.update({s: public(dataset, s) for s in recordings})
-        for position, number_in_order in enumerate(SUBJECT_ORDER[dataset]):
+        for number_in_order in SUBJECT_ORDER[dataset]:
             subject = subject_id(dataset, number_in_order, list(recordings))
             if subject is None:
-                skipped.append({"Dataset": dataset, "Model": "both", "Subject": number_in_order,
-                                "Reason": "not in the data"})
+                skipped.append({"Dataset": dataset, "Subject": number_in_order, "Reason": "not in the data"})
                 continue
             if subject in ISSUE_SUBJECTS.get(dataset, ()):
                 continue
+            fold = folds.get(subject)
+            if fold is None:
+                if not any(s["Subject"] == shown(dataset, subject) and s["Dataset"] == dataset for s in skipped):
+                    skipped.append({"Dataset": dataset, "Subject": shown(dataset, subject), "Reason": "no fold result"})
+                continue
             recs = recordings[subject]
             names = {rec.name: rec for rec in recs}
-            line = []
-            for label in MODELS:
-                fold = folds[label].get(subject)
-                if fold is None:
-                    if not any(s["Model"] == label and s["Subject"] == shown(dataset, subject)
-                               and s["Dataset"] == dataset for s in skipped):
-                        skipped.append({"Dataset": dataset, "Model": label, "Subject": shown(dataset, subject),
-                                        "Reason": "no fold result"})
-                    continue
-                try:
-                    outputs, stored, segments = respdiff_series(fold["npz"])
-                    unknown = sorted(set(outputs) - set(names))
-                    if unknown:
-                        raise ValueError(f"recordings not in the raw data: {unknown[:3]}")
-                    rows = score_model(dataset, subject, label, recs, {names[n].index: o for n, o in outputs.items()})
-                    diffs = []
-                    for name, reference in stored.items():
-                        ref = reference_of(names[name])[0]
-                        m = min(len(ref), len(reference))
-                        diffs.append(float(np.max(np.abs(ref[:m] - reference[:m]))) if m else float("nan"))
-                except Exception as exc:
-                    reason = f"{type(exc).__name__}: {exc}".replace(subject, shown(dataset, subject))
-                    skipped.append({"Dataset": dataset, "Model": label, "Subject": shown(dataset, subject),
-                                    "Reason": f"outputs not used: {reason}"})
-                    continue
-                windows += rows
-                row = subject_row(dataset, subject, label, fold, rows, segments, flops)
-                row["Order"] = d_index * 1000 + position
-                subject_rows.append(row)
-                checks.append({"Dataset": dataset, "Subject": shown(dataset, subject), "Model": label,
-                               "Recordings_Used": len(outputs), "Recordings_Read": len(recs), "Segments": segments,
-                               "Stored_Reference_Max_Abs_Diff": max(diffs) if diffs else float("nan"),
-                               "Epochs_in_Training_Log": fold["logged_epochs"], "Epochs": fold["epochs"],
-                               "Samples_per_Segment": fold["n_samples"]})
-                line.append(f"{label} {row['MAE_FFT']:.2f}")
-            if line:
-                print(f"  {DATASET_LABEL[dataset]} {shown(dataset, subject)}: MAE " + ", ".join(line), flush=True)
+            try:
+                outputs, stored, segments = respdiff_series(fold["npz"])
+                unknown = sorted(set(outputs) - set(names))
+                if unknown:
+                    raise ValueError(f"recordings not in the raw data: {unknown[:3]}")
+                rows = score_model(dataset, subject, recs, {names[n].index: o for n, o in outputs.items()})
+                diffs = []
+                for name, reference in stored.items():
+                    ref = reference_of(names[name])[0]
+                    m = min(len(ref), len(reference))
+                    diffs.append(float(np.max(np.abs(ref[:m] - reference[:m]))) if m else float("nan"))
+            except Exception as exc:
+                skipped.append({"Dataset": dataset, "Subject": shown(dataset, subject),
+                                "Reason": f"outputs not used: {type(exc).__name__}: {exc}"})
+                continue
+            windows += rows
+            row = subject_row(dataset, subject, fold, rows, segments, flops)
+            subject_rows.append(row)
+            checks.append({"Dataset": DATASET_LABEL[dataset], "Subject": shown(dataset, subject),
+                           "Recordings_Used": len(outputs), "Recordings_Read": len(recs), "Segments": segments,
+                           "Stored_Reference_Max_Abs_Diff": max(diffs) if diffs else float("nan"),
+                           "Epochs_in_Training_Log": fold["logged_epochs"], "Epochs": fold["epochs"],
+                           "Samples_per_Segment": fold["n_samples"]})
+            print(f"  {DATASET_LABEL[dataset]} {shown(dataset, subject)}: MAE {row['MAE_FFT']:.2f}, PCC_plain "
+                  f"{row['PCC_plain']:.3f}, PCC_fv2 {row['PCC_fv2']:.3f}", flush=True)
     if not subject_rows:
-        raise SystemExit("Nothing scored; check RUNS and the data paths in the settings.")
+        raise SystemExit("Nothing scored; check RUN_ROOT and the data paths in the settings.")
     subjects = pd.DataFrame(subject_rows)
-    stats = subjects.drop(columns=["Dataset"]).rename(columns={"Dataset_Key": "Dataset"})
-    summary, _, wilcoxon_table = compare(stats, list(MODELS), MEASURES)
-    tested = [MEASURES[c][0] for c in TESTED]
-    wilcoxon_table = wilcoxon_table[wilcoxon_table["Measure"].isin(tested)].drop(
-        columns=["P_Bonferroni"]).reset_index(drop=True)  # one pair: no correction
-    if len(wilcoxon_table):
-        wilcoxon_table["Significance"] = [("**" if p < 0.01 else "*" if p < 0.05 else "ns") if np.isfinite(p) else ""
-                                          for p in wilcoxon_table["P"]]
-    group_order = {g: k for k, g in enumerate([DATASET_LABEL[d] for d in DATASET_ORDER] + [ALL])}
-    for k, frame in enumerate((summary, wilcoxon_table)):
-        if len(frame):
-            frame["Group"] = frame["Group"].map(lambda g: DATASET_LABEL.get(g, g))
-            frame = frame.sort_values("Group", key=lambda g: g.map(group_order), kind="stable").reset_index(drop=True)
-            if k == 0:
-                summary = frame
-            else:
-                wilcoxon_table = frame
-    efficiency = []
-    for model in MODELS:
-        rows = subjects[subjects["Model"] == model]
-        efficiency.append({
-            "Model": model, "Epochs": RUNS[model][1], "Parameters": flops["Parameters"],
-            "Encoders_MFLOPs_per_Segment": flops["Encoders"] / 1e6,
-            "Noise_Network_MFLOPs_per_Step": flops["Head"] / 1e6,
-            "Steps_x_Samples": " / ".join(f"{int(NUM_STEPS)} x {s:g}"
-                                          for s in sorted(rows["Samples_per_Segment"].unique())),
-            "Inference_GFLOPs_per_Min": mean_sd(rows["Inference_GFLOPs_per_Min"], 1),
-            "Inference_ms_per_Min (all folds)": mean_sd(rows["Inference_ms_per_Min"], 1),
-            "Training_Min_per_Fold (all folds)": mean_sd(rows["Training_Min_per_Fold"], 1),
-            "Training_Sec_per_Epoch (all folds)": mean_sd(rows["Training_Sec_per_Epoch"], 2),
-            "Training_TFLOPs_per_Fold (all folds)": mean_sd(rows["Training_TFLOPs_per_Fold"], 1),
-            "Training_Peak_GPU_GB (all folds)": mean_sd(rows["Training_Peak_GPU_GB"], 2),
-            "Folds": int(len(rows)), "Segments": int(rows["Segments"].sum())})
+    summary = summary_of(subjects)
+    efficiency = pd.DataFrame([{
+        "Model": RUN_LABEL, "Epochs": RUN_EPOCHS, "Parameters": flops["Parameters"],
+        "Encoders_MFLOPs_per_Segment": flops["Encoders"] / 1e6, "Noise_Network_MFLOPs_per_Step": flops["Head"] / 1e6,
+        "Steps_x_Samples": " / ".join(f"{int(NUM_STEPS)} x {s:g}"
+                                      for s in sorted(subjects["Samples_per_Segment"].unique())),
+        "Inference_GFLOPs_per_Min": mean_sd(subjects["Inference_GFLOPs_per_Min"], 1),
+        "Folds": int(len(subjects)), "Segments": int(subjects["Segments"].sum())}])
     settings = pd.DataFrame([
-        *[(model, f"{RUNS[model][0]}\\{VARIANT} (folds trained with {RUNS[model][1]} epochs)") for model in MODELS],
+        (RUN_LABEL, f"{RUN_ROOT}\\{VARIANT} (folds trained with {RUN_EPOCHS} epochs)"),
         ("Windows", "60 s every 20 s at 30 Hz from the start of every recording, the reference measurable"),
         ("MAE_FFT / PCC", "RespDiff's reference and FFT rate; PCC_plain without alignment; PCC_fv2 after one sign "
                           f"and lag (<= {PCC_MAX_LAG_SEC:g} s) alignment per recording; subject = mean of windows"),
-        ("Inference time", "Sampling_Seconds recorded by each run for the fold (DDPM 50 steps x its samples per 5 s "
+        ("Inference time", "Sampling_Seconds recorded by the run for the fold (DDPM 50 steps x its samples per 5 s "
                            "segment), per minute of the subject's PPG"),
         ("FLOPs", "counted here, 2 per multiply-add of every convolution, linear and recurrent layer: PPG encoders "
-                  "once + noise network steps x samples per 5 s segment; training: 3 x one forward pass per "
-                  "training segment per epoch x epochs"),
-        ("Training time", "Training_Seconds recorded by each run for the fold (a reused trained model: the seconds "
-                          "of its training log); per epoch = per fold / epochs"),
-        ("Statistics", "Wilcoxon signed-rank 100 vs 400 epochs per dataset and over all datasets on the subjects "
-                       "both runs have (the Summary uses the same subjects); FLOPs not tested"),
+                  "once + noise network steps x samples per 5 s segment"),
+        ("Training time", "Training_Seconds recorded by the run for the fold (a reused trained model: the seconds of "
+                          "its training log); per epoch = per fold / epochs"),
         ("Issue subjects", "left out: " + "; ".join(f"{d} {', '.join(s)}" for d, s in ISSUE_SUBJECTS.items())),
         ("Made", time.strftime("%Y-%m-%d %H:%M:%S"))], columns=["Item", "Value"])
-    sheets = {"Summary": summary, "Subjects": wide_subjects(subjects),
-              "Subjects_Long": subjects.sort_values(["Order", "Model"]).drop(columns=["Order", "Dataset_Key"]),
-              "Wilcoxon": wilcoxon_table, "Efficiency": pd.DataFrame(efficiency), "Windows": pd.DataFrame(windows),
+    sheets = {"Summary": summary, "Subjects": subjects, "Windows": pd.DataFrame(windows), "Efficiency": efficiency,
               "Data_Check": pd.DataFrame(checks),
-              "Skipped": pd.DataFrame(skipped, columns=["Dataset", "Model", "Subject", "Reason"]), "Settings": settings}
+              "Skipped": pd.DataFrame(skipped, columns=["Dataset", "Subject", "Reason"]), "Settings": settings}
     sheets = {name: pseudonymized(frame, aliases) for name, frame in sheets.items()}
     csv_dir = OUTPUT_ROOT / "CSV"
     csv_dir.mkdir(parents=True, exist_ok=True)
@@ -1338,15 +1202,9 @@ def main() -> None:
                 frame.to_excel(writer, sheet_name=name, index=False)
     except Exception as exc:  # the CSV files hold every result
         print(f"{NAME}.xlsx not written ({type(exc).__name__}: {exc}); every result is in {csv_dir}", flush=True)
-    if len(summary):
-        table = summary.pivot_table(index=["Group", "Model"], columns="Measure", values="Mean ± SD", aggfunc="first")
-        shown_columns = [MEASURES[c][0] for c in MEASURES if MEASURES[c][0] in table.columns]
-        print("\nSummary (mean ± SD, subjects both runs have):\n" + table[shown_columns].to_string(), flush=True)
-    if len(wilcoxon_table):
-        print("\nWilcoxon 100 vs 400 epochs:\n"
-              + wilcoxon_table[["Group", "Measure", "N_Subjects", "Mean_A", "Mean_B", "P", "Significance"]]
-              .to_string(index=False), flush=True)
-    print(f"\n{NAME}: {subjects['Subject'].nunique()} subjects; results under {OUTPUT_ROOT}", flush=True)
+    shown_columns = ["Group", "N_Subjects"] + [f"{c} Mean ± SD" for c in SUMMARY_COLUMNS]
+    print("\nSummary (mean ± SD):\n" + summary[shown_columns].to_string(index=False), flush=True)
+    print(f"\n{NAME}: {len(subjects)} subjects; results under {OUTPUT_ROOT}", flush=True)
 
 
 if __name__ == "__main__":
