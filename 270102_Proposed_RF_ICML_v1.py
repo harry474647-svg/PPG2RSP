@@ -6,25 +6,30 @@ Everything is the code of Proposed_Model_fv.py, condition A (BIDMC and STEAM2 ta
 main condition of the comparison), copied unchanged, except the kernel size and dilations of the TPE - the depthwise
 dilated residual encoder (4 blocks of 2 convolutions, 24 channels) - chosen per condition:
 
-  condition             kernel  dilations     TPE RF (64 Hz)           of the 10 s input  whole-network RF  parameters
-  RF1_much_smaller         3    1, 1, 1, 1      17 samples =  0.27 s         2.7%             4.88 s          7,073
-  RF2_smaller             15    1, 1, 1, 1     113 samples =  1.77 s        17.7%             6.38 s          9,377
-  RF3_current             15    1, 2, 4, 8     421 samples =  6.58 s        65.8%            11.19 s          9,377
-  RF4_slightly_larger     15    1, 3, 6, 12    617 samples =  9.64 s        96.4%            14.25 s          9,377
-  RF5_much_larger         15    1, 4, 16, 32  1485 samples = 23.20 s       232.0%            27.81 s          9,377
+  condition             kernel (per block)  dilations  TPE RF (64 Hz)        of the 10 s input  whole-network RF  params
+  RF1_much_smaller      3                   1-1-1-1      17 samples =  0.27 s       2.7%            4.88 s         7,073
+  RF2_smaller           15                  1-1-1-1     113 samples =  1.77 s      17.7%            6.38 s         9,377
+  RF3_current           15                  1-2-4-8     421 samples =  6.58 s      65.8%           11.19 s         9,377
+  RF4_slightly_larger   15                  1-3-6-12    617 samples =  9.64 s      96.4%           14.25 s         9,377
+  RF5_much_larger       15                  1-4-16-32  1485 samples = 23.20 s     232.0%           27.81 s         9,377
+  RF3_no_dilation       53, 53, 53, 55      1-1-1-1     421 samples =  6.58 s      65.8%           11.19 s        16,769
+  RF4_no_dilation       77, 77, 79, 79      1-1-1-1     617 samples =  9.64 s      96.4%           14.25 s        21,473
 
-  TPE RF = 1 + 2 (kernel - 1) sum(dilations); whole-network RF adds the longest stem kernel (128 samples) and the
-  dilated decoder (kernels 7, 5; dilations 12, 24). The first dilation is 1 in every condition (no gridding: every
-  input sample inside the RF is reached). RF3_current is the network of Proposed_Model_fv (same code and seed as its
-  A seed 0). With kernel 15 the parameters, the FLOPs and the initial weights of a seed are the same in RF2-RF5;
-  RF1 has kernel 3 (fewer parameters).
+  TPE RF = 1 + 2 sum over blocks of (kernel - 1) dilation; whole-network RF adds the longest stem kernel (128
+  samples) and the dilated decoder (kernels 7, 5; dilations 12, 24). The first dilation is 1 in every condition (no
+  gridding: every input sample inside the RF is reached). RF3_current is the network of Proposed_Model_fv (same code
+  and seed as its A seed 0). With kernel 15 the parameters, the FLOPs and the initial weights of a seed are the same
+  in RF2-RF5; RF1 has kernel 3 (fewer parameters). RF3_no_dilation and RF4_no_dilation have the TPE RF of RF3 and RF4
+  without dilation: dilation 1 and larger odd kernels (both convolutions of a block alike; RF2 has no dilation
+  already), so more parameters.
 Kept (Proposed_Model_fv): network otherwise unchanged (stems 32/64/128, 1x1 fusion, decoder, tanh head), raw PPG at
   64 Hz in 10 s non-overlapping windows, every window used (no selection), waveform loss, AdamW (2e-4, weight decay
   5e-5), up to 240 epochs with early stopping (at least 20, patience 25), batch 48, jitter, temporal validation (last
   20% of every training subject's windows), the seeds (seed 0: the seed of Proposed_Model_fv A seed 0), one model per
   fold, no ensemble, the data readers, resampling and the CapnoBase processing.
-Changed: make_encoder, DeepOnlyV16Decoder and ModelOptions take the encoder kernel size and dilations (defaults: the
-  proposed model); the fold key, fold summary and outputs record the RF condition; the runs are the RF conditions.
+Changed: make_encoder, DeepOnlyV16Decoder and ModelOptions take the encoder kernel size (one for every block or one
+  per block) and dilations (defaults: the proposed model); the fold key, fold summary and outputs record the RF
+  condition; the runs are the RF conditions.
 
 Outputs (OUTPUT_ROOT = D:\PPG2RSP_Modeling_fv\270102_Proposed_RF_ICML_v1)
   <condition folder>\seed{k}\{CapnoBase | BIDMC | STEAM2}\       condition folders:
@@ -33,12 +38,16 @@ Outputs (OUTPUT_ROOT = D:\PPG2RSP_Modeling_fv\270102_Proposed_RF_ICML_v1)
       Learning_Curves\{subject}.csv                                RF3_current_k15_d1-2-4-8
       Fold_Results\{subject}.json                                  RF4_slightly_larger_k15_d1-3-6-12
                                                                    RF5_much_larger_k15_d1-4-16-32
+                                                                   RF3_no_dilation_k53-53-53-55_d1-1-1-1
+                                                                   RF4_no_dilation_k77-77-79-79_d1-1-1-1
     (the files of Proposed_Model_fv: predictions and targets of every 10 s window of the held-out subject, epochs,
     best epoch, training time, windows, parameters, seed, and the RF condition)
   Summary\RF_Conditions.csv (kernel, dilations, RF in samples, seconds and % of the input, parameters),
   Folds_<condition>_seed{k}.csv, Recordings_<dataset>.csv, Failed_Folds.csv, 270102_Proposed_RF_ICML_v1_provenance.json
-Runs (RUNS below): RF1, RF2, RF4, RF5, then RF3 (seed 0 each). Resume: run again (F5); finished folds are skipped and
-an interrupted fold continues from its last epoch; a fold that fails is listed and the next fold is trained.
+Runs (RUNS below): RF1, RF2, RF4, RF5, RF3, then RF3_no_dilation and RF4_no_dilation (seed 0 each). Resume: run
+again (F5); finished folds are skipped (also those trained by the earlier version of this file, the five conditions
+without the no-dilation ones) and an interrupted fold continues from its last epoch; a fold that fails is listed and
+the next fold is trained.
 Run on the GPU (Proposed_Model_fv: about 8 h per condition for the three datasets). Data paths: the settings below.
 """
 import csv
@@ -54,7 +63,7 @@ import time
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -84,20 +93,27 @@ CONDITIONS = {
 }
 CONDITION = "A"  # every receptive-field condition is trained under condition A of Proposed_Model_fv (main)
 # Receptive-field conditions of the temporal pattern extractor (the depthwise dilated residual encoder: 4 blocks of
-# 2 convolutions, 24 channels). Only its kernel size and dilations change; TPE RF = 1 + 2 (kernel - 1) sum(dilations)
-# samples at 64 Hz; the input window is 640 samples (10 s). Each condition has its own results folder.
+# 2 convolutions, 24 channels). Only its kernel size (one for every block, or one per block) and dilations change;
+# TPE RF = 1 + 2 sum over blocks of (kernel - 1) dilation, in samples at 64 Hz; the input window is 640 samples
+# (10 s). Each condition has its own results folder.
 RF_CONDITIONS = {
     "RF1_much_smaller": {"folder": "RF1_much_smaller_k3_d1-1-1-1", "kernel": 3, "dilations": (1, 1, 1, 1)},
     "RF2_smaller": {"folder": "RF2_smaller_k15_d1-1-1-1", "kernel": 15, "dilations": (1, 1, 1, 1)},
     "RF3_current": {"folder": "RF3_current_k15_d1-2-4-8", "kernel": 15, "dilations": (1, 2, 4, 8)},
     "RF4_slightly_larger": {"folder": "RF4_slightly_larger_k15_d1-3-6-12", "kernel": 15, "dilations": (1, 3, 6, 12)},
     "RF5_much_larger": {"folder": "RF5_much_larger_k15_d1-4-16-32", "kernel": 15, "dilations": (1, 4, 16, 32)},
+    # the TPE RF of RF3 and RF4 without dilation: dilation 1 and larger kernels (one per block, both convolutions of a
+    # block alike) giving the same RF (RF2 has no dilation already)
+    "RF3_no_dilation": {"folder": "RF3_no_dilation_k53-53-53-55_d1-1-1-1", "kernel": (53, 53, 53, 55),
+                        "dilations": (1, 1, 1, 1)},
+    "RF4_no_dilation": {"folder": "RF4_no_dilation_k77-77-79-79_d1-1-1-1", "kernel": (77, 77, 79, 79),
+                        "dilations": (1, 1, 1, 1)},
 }
 # RF condition and seed, in this order. RF3_current is the network of Proposed_Model_fv (same code and seed as its
 # A seed 0); it is trained last here so that every condition comes from this code and this machine (remove it to
 # save its time).
 RUNS = (("RF1_much_smaller", 0), ("RF2_smaller", 0), ("RF4_slightly_larger", 0), ("RF5_much_larger", 0),
-        ("RF3_current", 0))
+        ("RF3_current", 0), ("RF3_no_dilation", 0), ("RF4_no_dilation", 0))
 
 # ===========================================================================
 # Code of 261228_ICML_Comparison_v6.py, copied unchanged (constants, data readers, filters, model, loss, training)
@@ -277,12 +293,30 @@ MODEL_CONFIG = {
 }
 
 
+def block_kernels(kernel: Union[int, Sequence[int]], blocks: int) -> Tuple[int, ...]:
+    """270102: the kernel size of every encoder block (one size for every block, or one per block)."""
+    kernels = tuple(int(k) for k in kernel) if isinstance(kernel, (tuple, list)) else (int(kernel),) * int(blocks)
+    if len(kernels) != int(blocks) or any(k % 2 == 0 for k in kernels):
+        raise ValueError(f"encoder kernels {kernels}: one odd size per block ({blocks} blocks)")
+    return kernels
+
+
+def kernel_text(kernel: Union[int, Sequence[int]]) -> str:
+    return "-".join(str(int(k)) for k in kernel) if isinstance(kernel, (tuple, list)) else str(int(kernel))
+
+
+def kernel_value(kernel: Union[int, Sequence[int]]):
+    """The kernel as stored in the fold key and summary: an int for one size, else a list / text per block."""
+    return [int(k) for k in kernel] if isinstance(kernel, (tuple, list)) else int(kernel)
+
+
 @dataclass(frozen=True)
 class ModelOptions:
     stem_fusion: str = "conv1x1"
     dropout: float = MODEL_CONFIG["dropout"]
     decoder_dilations: Tuple[int, ...] = tuple(MODEL_CONFIG["decoder_dilations"])
-    encoder_kernel_size: int = int(MODEL_CONFIG["encoder_kernel_size"])  # 270102: receptive-field conditions
+    # 270102: receptive-field conditions (kernel: one for every block, or a tuple with one per block)
+    encoder_kernel_size: Union[int, Tuple[int, ...]] = int(MODEL_CONFIG["encoder_kernel_size"])
     encoder_dilations: Tuple[int, ...] = tuple(MODEL_CONFIG["encoder_dilations"])
     # Training setting stored with the model (not part of the network).
     weight_decay: float = FIXED_WEIGHT_DECAY
@@ -292,7 +326,7 @@ class ModelOptions:
         return "rrwavenet_fs{}_{}_enck{}d{}_dec{}_p{:.2f}_wd{:g}_tempval".format(
             TARGET_FS,
             "stemfusion" if self.stem_fusion == "conv1x1" else "nostemfusion",
-            self.encoder_kernel_size,
+            kernel_text(self.encoder_kernel_size),
             "-".join(str(value) for value in self.encoder_dilations),
             "-".join(str(value) for value in self.decoder_dilations),
             self.dropout,
@@ -308,7 +342,7 @@ class ModelOptions:
         )
         dilations = "/".join(str(value) for value in self.decoder_dilations)
         return (
-            f"3 stem branches x 8 filters, {fusion}, residual encoder (kernel {self.encoder_kernel_size}, "
+            f"3 stem branches x 8 filters, {fusion}, residual encoder (kernel {kernel_text(self.encoder_kernel_size)}, "
             f"dilations {'/'.join(str(value) for value in self.encoder_dilations)}), "
             f"decoder dilations {dilations}, dropout {self.dropout:.2f}, "
             f"weight decay {self.weight_decay:g} (every parameter), temporal validation"
@@ -1554,21 +1588,23 @@ class Conv1dExplicitSame(nn.Module):
 def make_encoder(
     channels: int,
     dropout: float,
-    kernel_size: Optional[int] = None,
+    kernel_size: Optional[Union[int, Sequence[int]]] = None,
     dilations: Optional[Sequence[int]] = None,
 ) -> nn.Sequential:
-    """270102: kernel size and dilations as arguments (None: MODEL_CONFIG, the proposed model)."""
-    kernel_size = int(MODEL_CONFIG["encoder_kernel_size"] if kernel_size is None else kernel_size)
+    """270102: kernel size (one for every block or one per block) and dilations as arguments (None: MODEL_CONFIG,
+    the proposed model)."""
     dilations = tuple(MODEL_CONFIG["encoder_dilations"] if dilations is None else dilations)
+    kernels = block_kernels(MODEL_CONFIG["encoder_kernel_size"] if kernel_size is None else kernel_size,
+                            len(dilations))
     return nn.Sequential(
         *[
             ResidualConvBlock(
                 channels,
-                kernel_size,
+                kernel,
                 dilation,
                 dropout,
             )
-            for dilation in dilations
+            for kernel, dilation in zip(kernels, dilations)
         ]
     )
 
@@ -1635,7 +1671,7 @@ class DeepOnlyV16Decoder(nn.Module):
         stem_fusion: str = "conv1x1",
         dropout: Optional[float] = None,
         decoder_dilations: Optional[Sequence[int]] = None,
-        encoder_kernel_size: Optional[int] = None,
+        encoder_kernel_size: Optional[Union[int, Sequence[int]]] = None,
         encoder_dilations: Optional[Sequence[int]] = None,
     ):
         super().__init__()
@@ -2086,12 +2122,13 @@ def preprocess_subject_from_pairs(pairs, spec, profile=None, pair_labels=None, p
     }
 
 
-def tpe_receptive_field(kernel: int, dilations: Sequence[int]) -> int:
+def tpe_receptive_field(kernel: Union[int, Sequence[int]], dilations: Sequence[int]) -> int:
     """Receptive field (samples) of the temporal pattern extractor: 4 residual blocks of 2 dilated convolutions."""
-    return 1 + 2 * (int(kernel) - 1) * int(sum(dilations))
+    kernels = block_kernels(kernel, len(dilations))
+    return 1 + 2 * int(sum((k - 1) * int(d) for k, d in zip(kernels, dilations)))
 
 
-def network_receptive_field(kernel: int, dilations: Sequence[int]) -> int:
+def network_receptive_field(kernel: Union[int, Sequence[int]], dilations: Sequence[int]) -> int:
     """Receptive field (samples) of the convolutions of the whole network: the longest stem kernel, the temporal
     pattern extractor and the dilated decoder."""
     decoder = sum((int(k) - 1) * int(d) for k, d in zip(MODEL_CONFIG["decoder_kernel_sizes"],
@@ -2106,7 +2143,7 @@ def rf_table() -> pd.DataFrame:
         tpe = tpe_receptive_field(rf["kernel"], rf["dilations"])
         net = network_receptive_field(rf["kernel"], rf["dilations"])
         model = ModelOptions(encoder_kernel_size=rf["kernel"], encoder_dilations=tuple(rf["dilations"])).build()
-        rows.append({"RF_Condition": name, "Folder": rf["folder"], "Encoder_Kernel_Size": rf["kernel"],
+        rows.append({"RF_Condition": name, "Folder": rf["folder"], "Encoder_Kernel_Size": kernel_text(rf["kernel"]),
                      "Encoder_Dilations": "-".join(map(str, rf["dilations"])), "TPE_RF_Samples": tpe,
                      "TPE_RF_Sec": tpe / TARGET_FS, "TPE_RF_Percent_of_Input": 100.0 * tpe / window,
                      "Network_RF_Samples": net, "Network_RF_Sec": net / TARGET_FS,
@@ -2144,7 +2181,8 @@ def train_fold(key: str, subject: str, data: Dict[str, dict], condition: str, me
     subjects = sorted(data)
     train_subjects = [s for s in subjects if s != subject]
     rf = RF_CONDITIONS[rf_name]
-    fold_key = {"Code": NAME, "Condition": condition, "RF_Condition": rf_name, "Encoder_Kernel_Size": int(rf["kernel"]),
+    fold_key = {"Code": NAME, "Condition": condition, "RF_Condition": rf_name,
+                "Encoder_Kernel_Size": kernel_value(rf["kernel"]),
                 "Encoder_Dilations": [int(d) for d in rf["dilations"]],
                 "Profile": DATASET_CONFIGS[key]["profile"], "Member": int(member), "Epochs": int(EPOCHS),
                 "Windows": {s: int(len(data[s]["low"])) for s in subjects}}
@@ -2167,7 +2205,7 @@ def train_fold(key: str, subject: str, data: Dict[str, dict], condition: str, me
     train_loader = make_train_loader(train_dataset, BATCH_SIZE, device)
     val_loader = make_eval_loader(val_dataset, BATCH_SIZE, device)
     test_loader = make_eval_loader(test_dataset, BATCH_SIZE, device)
-    options = ModelOptions(encoder_kernel_size=int(rf["kernel"]), encoder_dilations=tuple(rf["dilations"]))
+    options = ModelOptions(encoder_kernel_size=rf["kernel"], encoder_dilations=tuple(rf["dilations"]))
     model = options.build().to(device)
     started = time.time()
     history = fit_model(model, train_loader, val_loader, device, EPOCHS, MIN_EPOCHS, PATIENCE, checkpoint,
@@ -2192,7 +2230,8 @@ def train_fold(key: str, subject: str, data: Dict[str, dict], condition: str, me
         profile=np.asarray(DATASET_CONFIGS[key]["profile"]))
     summary = {
         "Dataset": label, "Subject": subject, "Condition": condition, "RF_Condition": rf_name,
-        "Encoder_Kernel_Size": int(rf["kernel"]), "Encoder_Dilations": "-".join(map(str, rf["dilations"])),
+        "Encoder_Kernel_Size": kernel_text(rf["kernel"]) if isinstance(rf["kernel"], (tuple, list))
+        else int(rf["kernel"]), "Encoder_Dilations": "-".join(map(str, rf["dilations"])),
         "TPE_RF_Sec": tpe_receptive_field(rf["kernel"], rf["dilations"]) / TARGET_FS,
         "Network_RF_Sec": network_receptive_field(rf["kernel"], rf["dilations"]) / TARGET_FS,
         "Member": int(member), "Seed": int(seed),
@@ -2258,7 +2297,7 @@ def main(runs: Sequence[Tuple[str, int]] = RUNS, subjects: Optional[Sequence[str
     failed: List[dict] = []
     for rf_name, member in runs:
         rf = RF_CONDITIONS[rf_name]
-        print(f"\n{'=' * 24} {rf_name}: encoder kernel {rf['kernel']}, dilations "
+        print(f"\n{'=' * 24} {rf_name}: encoder kernel {kernel_text(rf['kernel'])}, dilations "
               f"{'/'.join(map(str, rf['dilations']))}, seed m{member} {'=' * 24}", flush=True)
         started = time.time()
         rows = []
