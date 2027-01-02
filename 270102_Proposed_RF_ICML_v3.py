@@ -1,51 +1,57 @@
 # -*- coding: utf-8 -*-
-r"""270102_Proposed_RF(Dilation)_ICML_v2: the proposed model with the receptive field (RF) of its temporal pattern
-extractor (TPE) made without dilation - the counterparts of RF3 (the proposed model) and RF4 of
-270102_Proposed_RF_ICML_v1 with the same TPE RF, dilation 1 and larger kernels - LOSOCV on every subject of
-CapnoBase, BIDMC and STEAM2. One file (press F5 once); 270102_Proposed_RF_ICML_v1 is not changed and trains the
-dilated conditions.
+r"""270102_Proposed_RF_ICML_v3: the receptive-field (RF) experiment of the proposed model in one code - the dilated
+conditions of 270102_Proposed_RF_ICML_v1 and the same RFs without dilation - LOSOCV on every subject of CapnoBase,
+BIDMC and STEAM2, in the results folder of v1 (folds v1 has finished are skipped). One file (press F5 once).
 
 Everything is the code of Proposed_Model_fv.py, condition A (BIDMC and STEAM2 target polarity as recorded; the
-main condition of the comparison), copied unchanged, except the kernel sizes and dilations of the TPE - the
-depthwise residual encoder (4 blocks of 2 convolutions, 24 channels):
+main condition of the comparison), copied unchanged, except the kernel sizes and dilations of the temporal pattern
+extractor (TPE) - the depthwise residual encoder (4 blocks of 2 convolutions, 24 channels):
 
-  condition          kernel per block  dilations  TPE RF (64 Hz)      of the 10 s input  whole-network RF  params
-  RF3_no_dilation    53, 53, 53, 55    1-1-1-1    421 samples = 6.58 s      65.8%            11.19 s        16,769
-  RF4_no_dilation    77, 77, 79, 79    1-1-1-1    617 samples = 9.64 s      96.4%            14.25 s        21,473
-  (dilated, in 270102_Proposed_RF_ICML_v1)
-  RF3_current        15                1-2-4-8    421 samples = 6.58 s      65.8%            11.19 s         9,377
-  RF4_slightly_larger 15               1-3-6-12   617 samples = 9.64 s      96.4%            14.25 s         9,377
-  RF2_smaller        15                1-1-1-1    113 samples = 1.77 s      17.7%             6.38 s         9,377
-                                                  (no dilation already: it needs no counterpart)
+  condition            kernel per block  dilations   TPE RF (64 Hz)        of the 10 s input  network RF  params
+  v1, dilated (OUTPUT_ROOT\<condition folder>)
+  RF1_much_smaller     3                 1-1-1-1       17 samples =  0.27 s       2.7%          4.88 s      7,073
+  RF2_smaller          15                1-1-1-1      113 samples =  1.77 s      17.7%          6.38 s      9,377
+  RF3_current          15                1-2-4-8      421 samples =  6.58 s      65.8%         11.19 s      9,377
+  RF4_slightly_larger  15                1-3-6-12     617 samples =  9.64 s      96.4%         14.25 s      9,377
+  RF5_much_larger      15                1-4-16-32   1485 samples = 23.20 s     232.0%         27.81 s      9,377
+  without dilation (OUTPUT_ROOT\No_Dilation\<condition folder>)
+  RF3_no_dilation      15, 29, 57, 113   1-1-1-1      421 samples =  6.58 s      65.8%         11.19 s     16,769
+  RF4_no_dilation      15, 43, 85, 169   1-1-1-1      617 samples =  9.64 s      96.4%         14.25 s     21,473
+  RF5_no_dilation      15, 57, 225, 449  1-1-1-1     1485 samples = 23.20 s     232.0%         27.81 s     42,305
 
-  TPE RF = 1 + 2 sum over blocks of (kernel - 1) dilation; whole-network RF adds the longest stem kernel (128
-  samples) and the dilated decoder (kernels 7, 5; dilations 12, 24). The kernels are odd (the output keeps the 640
-  samples of the input) and both convolutions of a block have the same kernel, so the two sizes per condition give
-  exactly the RF of RF3 and RF4. The larger kernels give more parameters (depthwise: 24 weights per kernel element).
+  TPE RF = 1 + 2 sum over blocks of (kernel - 1) dilation; network RF adds the longest stem kernel (128 samples) and
+  the dilated decoder (kernels 7, 5; dilations 12, 24). Without dilation every layer keeps the receptive field of its
+  dilated layer: kernel 15 with dilation d spans (15 - 1) d + 1 samples, so the kernel of the block is that span with
+  dilation 1 (both convolutions of a block alike; every sample of the span instead of every d-th). The kernels are
+  odd (the output keeps the 640 samples of the input); the larger kernels give more parameters (depthwise: 24
+  weights per kernel element). RF1 and RF2 have no dilation already. The first dilation is 1 in every dilated
+  condition (no gridding).
+Trained here: RF1, RF2, RF4, RF5 (dilated) and RF3, RF4, RF5 without dilation. RF3_current (the proposed model,
+  kernel 15, dilations 1-2-4-8) is not trained: Proposed_Model_fv A seed 0 has it (same code and seed; on fixtures
+  v1 gave its test outputs bit for bit). Folds of v1 are recognized by their fold key (code name of v1 in it,
+  FOLD_KEY_CODE), so whatever v1 has finished is skipped and an interrupted fold continues from its last epoch.
 Kept (Proposed_Model_fv): network otherwise unchanged (stems 32/64/128, 1x1 fusion, decoder, tanh head), raw PPG at
   64 Hz in 10 s non-overlapping windows, every window used (no selection), waveform loss, AdamW (2e-4, weight decay
   5e-5), up to 240 epochs with early stopping (at least 20, patience 25), batch 48, jitter, temporal validation (last
-  20% of every training subject's windows), the seeds (seed 0: the seed of Proposed_Model_fv A seed 0 and of
-  270102_Proposed_RF_ICML_v1), one model per fold, no ensemble, the data readers, resampling and the CapnoBase
-  processing.
+  20% of every training subject's windows), the seeds (seed 0: the seed of Proposed_Model_fv A seed 0 and of v1), one
+  model per fold, no ensemble, the data readers, resampling and the CapnoBase processing.
 Changed: make_encoder, DeepOnlyV16Decoder and ModelOptions take the encoder kernel size (one for every block or one
   per block) and dilations (defaults: the proposed model); the fold key, fold summary and outputs record the RF
   condition; the runs are the RF conditions.
 
-Outputs (OUTPUT_ROOT = D:\PPG2RSP_Modeling_fv\270102_Proposed_RF(Dilation)_ICML_v2)
-  <condition folder>\seed{k}\{CapnoBase | BIDMC | STEAM2}\       condition folders:
-      Models\{subject}_best.pth                                    RF3_no_dilation_k53-53-53-55_d1-1-1-1
-      Predictions\{subject}_test_outputs.npz                       RF4_no_dilation_k77-77-79-79_d1-1-1-1
-      Learning_Curves\{subject}.csv
-      Fold_Results\{subject}.json
-    (the files of Proposed_Model_fv: predictions and targets of every 10 s window of the held-out subject, epochs,
-    best epoch, training time, windows, parameters, seed, and the RF condition)
-  Summary\RF_Conditions.csv (kernels, dilations, RF in samples, seconds and % of the input, parameters),
-  Folds_<condition>_seed{k}.csv, Recordings_<dataset>.csv, Failed_Folds.csv,
-  270102_Proposed_RF(Dilation)_ICML_v2_provenance.json
-Runs (RUNS below): RF3_no_dilation, then RF4_no_dilation (seed 0 each). Resume: run again (F5); finished folds are
-skipped and an interrupted fold continues from its last epoch; a fold that fails is listed and the next fold is
-trained.
+Outputs (OUTPUT_ROOT = D:\PPG2RSP_Modeling_fv\270102_Proposed_RF_ICML_v1, the folder of v1)
+  RF1_much_smaller_k3_d1-1-1-1\, RF2_smaller_k15_d1-1-1-1\, RF4_slightly_larger_k15_d1-3-6-12\,
+  RF5_much_larger_k15_d1-4-16-32\                                             (v1's folders, continued)
+  No_Dilation\RF3_no_dilation_k15-29-57-113_d1-1-1-1\, No_Dilation\RF4_no_dilation_k15-43-85-169_d1-1-1-1\,
+  No_Dilation\RF5_no_dilation_k15-57-225-449_d1-1-1-1\                         (new)
+  each <condition folder>\seed{k}\{CapnoBase | BIDMC | STEAM2}\ with Models\{subject}_best.pth,
+    Predictions\{subject}_test_outputs.npz (predictions and targets of every 10 s window of the held-out subject),
+    Learning_Curves\{subject}.csv and Fold_Results\{subject}.json (epochs, best epoch, training time, windows,
+    parameters, seed, RF condition) - the files of Proposed_Model_fv
+  Summary\RF_Conditions.csv (every condition: kernels, dilations, RF in samples, seconds and % of the input,
+  parameters), Folds_<condition>_seed{k}.csv, Recordings_<dataset>.csv, Failed_Folds.csv,
+  270102_Proposed_RF_ICML_v3_provenance.json
+Runs (RUNS below): RF1, RF2, RF4, RF5, then RF3, RF4 and RF5 without dilation (seed 0 each). Resume: run again (F5).
 Run on the GPU (Proposed_Model_fv: about 8 h per condition for the three datasets; the larger kernels take longer).
 Data paths: the settings below.
 """
@@ -77,8 +83,12 @@ from torch.utils.data import DataLoader, Dataset
 # ===========================================================================
 # Settings of this code (data paths: those of 261228_ICML_Comparison_v6)
 # ===========================================================================
-NAME = "270102_Proposed_RF(Dilation)_ICML_v2"
-OUTPUT_ROOT = Path(r"D:\PPG2RSP_Modeling_fv") / NAME
+NAME = "270102_Proposed_RF_ICML_v3"
+# v3 continues 270102_Proposed_RF_ICML_v1 in its results folder: folds it has finished are skipped (same fold key)
+V1_NAME = "270102_Proposed_RF_ICML_v1"
+OUTPUT_ROOT = Path(r"D:\PPG2RSP_Modeling_fv") / V1_NAME
+FOLD_KEY_CODE = V1_NAME  # the code name in the fold key: the one of v1, so its finished folds count as done
+NO_DILATION_DIR = "No_Dilation"  # subfolder of OUTPUT_ROOT with the conditions without dilation
 CAPNOBASE_DIR = r"D:\STEAM\Multimodal_prediction\PPG-RSP\Opendata\Capnobase\data\csv"
 BIDMC_MAT = (r"D:\STEAM\Multimodal_prediction\PPG-RSP\Preprocessed\bidmc-ppg-and-respiration-dataset-1.0.0"
              r"\bidmc-ppg-and-respiration-dataset-1.0.0\bidmc_data.mat")
@@ -95,16 +105,28 @@ CONDITION = "A"  # every receptive-field condition is trained under condition A 
 # 2 convolutions, 24 channels). Only its kernel size (one for every block, or one per block) and dilations change;
 # TPE RF = 1 + 2 sum over blocks of (kernel - 1) dilation, in samples at 64 Hz; the input window is 640 samples
 # (10 s). Each condition has its own results folder.
-# 270102_Proposed_RF(Dilation)_ICML_v2: the TPE RF of RF3 (proposed, dilations 1-2-4-8) and RF4 (1-3-6-12) of
-# 270102_Proposed_RF_ICML_v1 without dilation - dilation 1 and larger odd kernels (one per block, both convolutions of
-# a block alike) giving the same RF. The dilated conditions are trained by 270102_Proposed_RF_ICML_v1.
 RF_CONDITIONS = {
-    "RF3_no_dilation": {"folder": "RF3_no_dilation_k53-53-53-55_d1-1-1-1", "kernel": (53, 53, 53, 55),
-                        "dilations": (1, 1, 1, 1)},
-    "RF4_no_dilation": {"folder": "RF4_no_dilation_k77-77-79-79_d1-1-1-1", "kernel": (77, 77, 79, 79),
-                        "dilations": (1, 1, 1, 1)},
+    # 270102_Proposed_RF_ICML_v1 (kernel 15, dilated; folders of v1)
+    "RF1_much_smaller": {"folder": "RF1_much_smaller_k3_d1-1-1-1", "kernel": 3, "dilations": (1, 1, 1, 1)},
+    "RF2_smaller": {"folder": "RF2_smaller_k15_d1-1-1-1", "kernel": 15, "dilations": (1, 1, 1, 1)},
+    "RF3_current": {"folder": "RF3_current_k15_d1-2-4-8", "kernel": 15, "dilations": (1, 2, 4, 8)},
+    "RF4_slightly_larger": {"folder": "RF4_slightly_larger_k15_d1-3-6-12", "kernel": 15, "dilations": (1, 3, 6, 12)},
+    "RF5_much_larger": {"folder": "RF5_much_larger_k15_d1-4-16-32", "kernel": 15, "dilations": (1, 4, 16, 32)},
 }
-RUNS = (("RF3_no_dilation", 0), ("RF4_no_dilation", 0))  # RF condition and seed, in this order
+# RF3, RF4 and RF5 without dilation: every layer keeps the receptive field of its layer above - kernel 15 with
+# dilation d spans (15 - 1) d + 1 samples, so the kernel of the block is that span with dilation 1 (both convolutions
+# of a block alike); the TPE RF is the same. RF1 and RF2 have no dilation already.
+for _name in ("RF3_current", "RF4_slightly_larger", "RF5_much_larger"):
+    _kernels = tuple((RF_CONDITIONS[_name]["kernel"] - 1) * d + 1 for d in RF_CONDITIONS[_name]["dilations"])
+    _short = _name.split("_")[0]
+    RF_CONDITIONS[f"{_short}_no_dilation"] = {
+        "folder": f"{NO_DILATION_DIR}/{_short}_no_dilation_k{'-'.join(map(str, _kernels))}_d1-1-1-1",
+        "kernel": _kernels, "dilations": (1, 1, 1, 1), "same_layer_spans_as": _name}
+del _name, _kernels, _short  # RF3: 15-29-57-113; RF4: 15-43-85-169; RF5: 15-57-225-449
+# RF condition and seed, in this order. RF3_current (kernel 15, dilations 1-2-4-8) is the proposed model: not trained
+# here (Proposed_Model_fv A seed 0 has it: same code and seed); the folds v1 has finished are skipped.
+RUNS = (("RF1_much_smaller", 0), ("RF2_smaller", 0), ("RF4_slightly_larger", 0), ("RF5_much_larger", 0),
+        ("RF3_no_dilation", 0), ("RF4_no_dilation", 0), ("RF5_no_dilation", 0))
 
 # ===========================================================================
 # Code of 261228_ICML_Comparison_v6.py, copied unchanged (constants, data readers, filters, model, loss, training)
@@ -2161,7 +2183,7 @@ def stored_epoch(state_path: Path) -> int:
 
 
 def train_fold(key: str, subject: str, data: Dict[str, dict], condition: str, member: int, root: Path,
-               device: torch.device, rf_name: str = "RF3_no_dilation") -> Optional[dict]:
+               device: torch.device, rf_name: str = "RF3_current") -> Optional[dict]:
     """One LOSOCV fold (the train_one of v6): training, the best validation model on every window of the held-out
     subject, its outputs and summary. None when the fold is already done."""
     label = DATASET_CONFIGS[key]["label"]
@@ -2172,7 +2194,7 @@ def train_fold(key: str, subject: str, data: Dict[str, dict], condition: str, me
     subjects = sorted(data)
     train_subjects = [s for s in subjects if s != subject]
     rf = RF_CONDITIONS[rf_name]
-    fold_key = {"Code": NAME, "Condition": condition, "RF_Condition": rf_name,
+    fold_key = {"Code": FOLD_KEY_CODE, "Condition": condition, "RF_Condition": rf_name,
                 "Encoder_Kernel_Size": kernel_value(rf["kernel"]),
                 "Encoder_Dilations": [int(d) for d in rf["dilations"]],
                 "Profile": DATASET_CONFIGS[key]["profile"], "Member": int(member), "Epochs": int(EPOCHS),
@@ -2251,8 +2273,10 @@ def write_provenance(record: dict) -> None:
     stored.update({
         "code": THIS_FILE.name, "code_sha256": sha256(THIS_FILE) if THIS_FILE.is_file() else "",
         "copied_from": "Proposed_Model_fv.py (condition A; data readers, filters, model, loss and training of "
-                       "261228_ICML_Comparison_v6.py); changed: the encoder kernel size (per block) and dilations per "
-                       "condition; the no-dilation counterparts of RF3 and RF4 of 270102_Proposed_RF_ICML_v1",
+                       "261228_ICML_Comparison_v6.py); changed: the encoder kernel size (one or one per block) and "
+                       "dilations per condition; continues 270102_Proposed_RF_ICML_v1 in its results folder and "
+                       "adds RF3, RF4 and RF5 without dilation (subfolder " + NO_DILATION_DIR + ")",
+        "fold_key_code": FOLD_KEY_CODE,
         "condition": CONDITION, "target": CONDITIONS[CONDITION], "rf_conditions": RF_CONDITIONS,
         "runs": [list(item) for item in RUNS],
         "removed": ["window selection (every window tested and trained)", "CapnoBase expert artifact labels",
